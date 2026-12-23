@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><title>Avatar STICKMAN BADMINTON</title><style>body{margin:0}canvas{display:block}</style></head><body>
+<script type="module">
+// Avatar kênh: cùng nhân vật, cùng màu với video. ?v=<kiểu>. Xuất ảnh: node my-video/badminton/channel/source/avatar.mjs
+import * as THREE from "/node_modules/three/build/three.module.js";
+import { BODIES, ROLES } from "/my-video/badminton/lib/stickman-style.js";
+import { createAthlete, createLook } from "/my-video/badminton/lib/athlete.js";
+import { COLORS as C } from "/my-video/badminton/lib/court.js";
+
+const SIZE = 1080, v = new URLSearchParams(location.search).get("v") || "a";
+// Khớp tính bằng mét, nhìn về phía máy (+z). Tay cầm vợt nằm bên trái ảnh.
+const HOLD = { re: [-0.31, 1.02, 0.02], rw: [-0.225, 1.17, 0.2], racket: [-0.1, 1, -0.1], face: [0.2, 0.1, 1] };
+const BASE = { arm: HOLD, look: [-0.075, 1.62], view: 0.8, cock: [0.035, 1.815, 0.1], tilt: -0.5, nose: [0.1, 0.02, 1] };
+const VARIANTS = { a: { ...BASE, bg: C.court }, b: { ...BASE, bg: C.accent }, c: { ...BASE, bg: C.hot } }; // a xanh sân, b vàng, c cam
+const q = VARIANTS[v];
+const look = createLook("stickman", { ...BODIES.white, shade: BODIES.white.main }); look.setHeight(SIZE * 5 / 13); // nét viền 13 px, còn thấy khi ảnh thu nhỏ
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); renderer.setSize(SIZE, SIZE); document.body.append(renderer.domElement);
+const scene = new THREE.Scene(), dist = 5, camera = new THREE.PerspectiveCamera(2 * Math.atan(q.view / 2 / dist) * 180 / Math.PI, 1, 0.1, 20);
+scene.background = new THREE.Color(q.bg);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd8c8a8, 1.7)); const sun = new THREE.DirectionalLight(0xfff3dd, 2.1); sun.position.set(-2, 4, 5); scene.add(sun);
+const kit = { shirt: "#FFFFFF", shorts: "#FFFFFF", skin: "#FFFFFF", hair: C.ink, shoe: "#FFFFFF", sock: "#FFFFFF", no: "", trim: v === "c" ? C.ink : ROLES.player, racket: v === "b" ? C.hot : C.accent };
+const man = createAthlete(look, kit), head = [0.07, 1.6, 0.03], add = (a, b) => a.map((x, i) => x + b[i]);
+man.update({ head, nose: add(head, q.nose), ls: [0.24, 1.38, 0], rs: [-0.12, 1.38, 0], lh: [0.16, 0.9, 0], rh: [-0.05, 0.9, 0],
+  le: [0.36, 1.13, 0.04], lw: [0.28, 0.95, 0.2], lk: [0.15, 0.5, 0.05], rk: [-0.15, 0.5, 0.05], la: [0.17, 0.08, 0], ra: [-0.17, 0.08, 0], lt: [0.18, 0.03, 0.15], rt: [-0.18, 0.03, 0.15], ...q.arm });
+// Quả cầu vẽ riêng cho cỡ ảnh lớn: thân bo tròn để nét viền liền, có sọc lông.
+const cock = new THREE.Group(), lathe = (list, color) => { const g = new THREE.LatheGeometry(new THREE.SplineCurve(list.map((p) => new THREE.Vector2(...p))).getPoints(40), 48), m = new THREE.Mesh(g, look.paint(color, { side: THREE.DoubleSide })); m.add(new THREE.Mesh(g, look.outline)); cock.add(m); };
+lathe([[0.024, 0.012], [0.04, 0.06], [0.06, 0.125], [0.058, 0.135], [0.0001, 0.137]], "#FFFFFF");
+lathe([[0.0001, -0.03], [0.02, -0.023], [0.03, -0.002], [0.029, 0.012], [0.0001, 0.016]], C.hot);
+for (const x of [-0.5, 0, 0.5]) { const at = (y, r) => new THREE.Vector3(x * r, y, r * Math.sqrt(1 - x * x) + 0.004); cock.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(at(0.045, 0.035), at(0.118, 0.058)), 1, 0.0024, 8), new THREE.MeshBasicMaterial({ color: C.ink }))); }
+cock.position.set(...q.cock); cock.rotation.z = q.tilt; scene.add(man.root, cock);
+camera.position.set(q.look[0], q.look[1], dist); camera.lookAt(q.look[0], q.look[1], 0);
+renderer.render(scene, camera); window.READY = true;
+</script></body></html>

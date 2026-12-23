@@ -1,0 +1,5 @@
+{
+  "unit": "metre",
+  "bones": { "spine": 0.5, "neck": 0.24, "shoulder": 0.19, "hip": 0.1, "upperArm": 0.29, "foreArm": 0.28, "thigh": 0.44, "shin": 0.43, "foot": 0.17, "nose": 0.12 },
+  "joints": ["head", "nose", "ls", "rs", "le", "re", "lw", "rw", "lh", "rh", "lk", "rk", "la", "ra", "lt", "rt", "racket", "face"]
+}

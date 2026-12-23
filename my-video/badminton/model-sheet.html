@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"><title>Bảng mẫu stickman</title>
+  <style>
+    @font-face { font-family: Anton; src: url(/my-video/badminton/fonts/Anton-Regular.ttf); }
+    @font-face { font-family: "Be Vietnam Pro"; font-weight: 700; src: url(/my-video/badminton/fonts/BeVietnamPro-Bold.ttf); }
+  </style>
+</head>
+<body>
+<script type="module">
+// Bảng mẫu: so mọi tư thế mới với bảng này trước khi dùng. Hàng dưới tô đặc để soi silhouette.
+import * as THREE from "/node_modules/three/build/three.module.js";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { BODY } from "/my-video/badminton/lib/motion-clip.js";
+import { smash, lunge } from "/my-video/badminton/lib/strokes.js";
+import { STICKMAN as SM, BODIES, ROLES } from "/my-video/badminton/lib/stickman-style.js";
+import { createAthlete, createLook, place } from "/my-video/badminton/lib/athlete.js";
+import { silhouette, boneError } from "/my-video/badminton/lib/audit.js";
+
+const POSES = [["Chuẩn bị", smash, 0], ["Xoay người", smash, 1.05], ["Lấy đà", smash, 1.27], ["Chạm cầu", smash, 1.5], ["Tiếp đất", smash, 1.74], ["Lao cứu cầu", lunge, 0.7]];
+const st = new ExplainerStage({ id: "stickman-model-sheet", title: "Bảng mẫu stickman", duration: 1, aspect: "16:9" });
+await Promise.all([document.fonts.load("100px Anton", "Ấ"), document.fonts.load('700 40px "Be Vietnam Pro"', "Ấ")]);
+const body = BODIES[new URLSearchParams(location.search).get("body")] || BODIES.white;
+const look = createLook("stickman", body);
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, 1, 0.1, 50);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd8c8a8, 1.5));
+const sun = new THREE.DirectionalLight(0xfff3dd, 2.1); sun.position.set(5, 9, 0.5); scene.add(sun);
+const man = createAthlete(look, { trim: ROLES.player, racket: "#FFD23F", skin: "#fff", hair: "#fff", shirt: "#fff", shorts: "#fff", shoe: "#fff", sock: "#fff" });
+scene.add(man.root);
+const solid = new THREE.MeshBasicMaterial({ color: "#14213D" });
+const cw = 300, ch = 400;
+renderer.setSize(cw * 2, ch * 2, false); look.setHeight(ch * 1.4);
+window.SHEET = [];
+st.start(() => {
+  const c = st.ctx, font = '"Be Vietnam Pro"';
+  c.fillStyle = "#FBE9C6"; c.fillRect(0, 0, 1920, 1080);
+  c.fillStyle = "#12857C"; c.fillRect(0, 400, 1920, 150);
+  st.drawText("BẢNG MẪU STICKMAN", 60, 92, { size: 62, weight: 400, family: "Anton", color: "#14213D" });
+  window.SHEET = [];
+  POSES.forEach(([name, clip, t], i) => {
+    const p = place(clip.at(t), [0, 0, 0], -1); man.update(p);
+    const z = (p.lh[2] + p.rh[2]) / 2 + (clip === lunge ? -0.45 : -0.1);
+    camera.aspect = cw / ch; camera.position.set(7.6, 1.9, z - 2.6); camera.lookAt(0, 1.46, z); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+    const x = 60 + i * 300;
+    scene.overrideMaterial = null; renderer.render(scene, camera); c.drawImage(renderer.domElement, x, 130, cw, ch);
+    scene.overrideMaterial = solid; renderer.render(scene, camera); c.drawImage(renderer.domElement, x, 550, cw, ch);
+    const px = (q) => { const v = new THREE.Vector3(...q).project(camera); return [(v.x + 1) * cw / 2, (1 - v.y) * ch / 2]; };
+    const a = px(p.head), b = px([p.head[0], p.head[1] + 1, p.head[2]]);
+    const score = silhouette(p, px, Math.abs(a[1] - b[1]), SM.limb, SM.head).score;
+    window.SHEET.push({ name, score, bone: boneError(p) });
+    st.drawText(`${name}  ${score.toFixed(2)}`, x + cw / 2, 978, { size: 27, weight: 700, family: font, color: "#14213D", align: "center" });
+  });
+  const height = BODY.thigh + BODY.shin + BODY.spine + BODY.neck + SM.head + 0.07;
+  st.drawText(`Cao ${height.toFixed(2)} m, bằng ${(height / (SM.head * 2)).toFixed(1)} đầu   |   Ống ${(SM.limb * 200).toFixed(1)} cm   |   Đầu ${(SM.head * 200).toFixed(1)} cm   |   Viền ${SM.outlinePx} px   |   Tay chân trái sẫm hơn`, 60, 1040, { size: 28, weight: 700, family: font, color: "#14213D" });
+});
+</script>
+</body>
+</html>

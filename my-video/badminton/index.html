@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Đập cầu 4 bước</title>
+  <style>
+    @font-face { font-family: Anton; src: url(/my-video/badminton/fonts/Anton-Regular.ttf); }
+    @font-face { font-family: "Be Vietnam Pro"; font-weight: 700; src: url(/my-video/badminton/fonts/BeVietnamPro-Bold.ttf); }
+  </style>
+</head>
+<body>
+<script type="module">
+import * as THREE from "/node_modules/three/build/three.module.js";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { clamp, lerp, smoothstep, Easing, TAU } from "/core/runtime/motion.js";
+import { V, poseClip, pchip } from "/my-video/badminton/lib/motion-clip.js";
+import { smash, weak, defend, SMASH_MARKS as M, SMASH_OUT } from "/my-video/badminton/lib/strokes.js";
+import { STICKMAN, BODIES, ROLES, MARKS } from "/my-video/badminton/lib/stickman-style.js";
+import { createAthlete, createLook, createTrail, place } from "/my-video/badminton/lib/athlete.js";
+import { boneError, segments, silhouette } from "/my-video/badminton/lib/audit.js";
+import { createCourt, createShuttle, bezier, COLORS as C } from "/my-video/badminton/lib/court.js";
+
+// ───────────── NỘI DUNG: sửa chữ, thời lượng, góc máy ở đây ─────────────
+// clock: [giây trong cảnh, giây trong cú đánh]; được nội suy mượt nên tốc độ chuyển dần, không giật.
+// cam: [vị trí đầu, điểm nhìn đầu, vị trí cuối, điểm nhìn cuối] (mét). Lưới ở z = 0, người đập quanh z = 3.
+// hold: giây trong cảnh cần rõ hình dáng nhất (dùng cho tools/check-style.mjs). join: nối cảnh trước, không quét.
+const FILM = [
+  { id: "hook", start: 0, end: 1.5, title: "ĐẬP LÀ|CẮM SÂN", line: "Chỉ cần đúng 4 bước.", hold: 0.95,
+    clock: [[0, 1.0], [0.55, 1.33], [0.98, 1.5], [1.5, 1.86]],
+    cam: [[4.2, 0.8, 0.4], [0, 1.72, 2.85], [4.0, 0.8, 0.5], [0, 1.72, 2.35]], fov: 55 },
+  { id: "land", start: 1.5, end: 3, join: true, title: "ĐẬP LÀ|CẮM SÂN", line: "Chỉ cần đúng 4 bước.",
+    clock: [[0, 1.42], [0.2, 1.5], [0.85, 1.95], [1.5, 2.4]],
+    cam: [[-2.8, 1.6, -8.4], [-0.6, 1.1, -1.5], [-2.7, 1.5, -8.0], [-0.7, 0.95, -1.8]], fov: 40 },
+  { id: "problem", start: 3, end: 5, weak: true, title: "SAO CẦU|VẪN NHẸ?", line: "Chỉ vung tay, thân không xoay.",
+    clock: [[0, 1.05], [0.8, 1.5], [2, 2.35]],
+    cam: [[6.3, 1.4, 1.5], [0, 1.25, 1.4], [6.1, 1.4, 1.4], [0, 1.25, 1.32]], fov: 53 },
+  { id: "turn", start: 5, end: 9, step: 1, title: "XOAY NGƯỜI", line: "Hông xoay trước, vai theo sau.", hold: 2.8,
+    clock: [[0, 0.05], [2.2, 1.0], [3.3, 1.08], [4, 1.18]],
+    cam: [[4.9, 1.7, 1.4], [0, 0.98, 2.6], [4.6, 1.8, 2.0], [0, 1.0, 2.95]], fov: 46 },
+  { id: "elbow", start: 9, end: 13, step: 2, title: "KHUỶU TAY CAO", line: "Khuỷu cao hơn vai, vợt thả sau lưng.", hold: 2.4,
+    clock: [[0, 1.0], [1.7, 1.33], [3.1, 1.37], [4, 1.42]],
+    cam: [[4.7, 1.8, 2.5], [0, 1.42, 3.22], [4.5, 1.8, 2.8], [0, 1.5, 3.2]], fov: 50 },
+  { id: "contact", start: 13, end: 17, step: 3, title: "CHẠM TRƯỚC MẶT", line: "Vươn thẳng tay, đánh điểm cao nhất.", hold: 2.4,
+    clock: [[0, 1.3], [1.4, 1.493], [2.9, 1.503], [4, 1.6]],
+    cam: [[5.0, 1.5, 2.3], [0, 1.6, 3.0], [4.7, 1.6, 2.3], [0, 1.66, 2.6]], fov: 46 },
+  { id: "forearm", start: 17, end: 21, step: 4, title: "XOAY CẲNG TAY", line: "Úp cẳng tay, rồi quật theo.", hold: 1.7,
+    clock: [[0, 1.36], [1.4, 1.5], [2.3, 1.525], [4, 1.82]],
+    cam: [[2.3, 2.0, 6.2], [0.1, 1.8, 2.5], [2.0, 2.1, 6.1], [0.0, 1.62, 2.4]], fov: 42 },
+  { id: "full", start: 21, end: 24.1, title: "GHÉP LẠI", line: "Một chuyển động liền mạch.", wide: true, hold: 1.68,
+    clock: [[0, 0.15], [1.68, 1.5], [3.1, 2.6]],
+    cam: [[2.5, 3.0, 8.3], [0, 1.1, 0.4], [2.2, 2.9, 7.8], [-0.2, 0.95, -0.2]], fov: 46 },
+  { id: "side", start: 24.1, end: 27, join: true, title: "GHÉP LẠI", line: "Một chuyển động liền mạch.",
+    clock: [[0, 0.3], [1.5, 1.5], [2.9, 2.75]],
+    cam: [[5.6, 1.4, 1.6], [0, 1.35, 2.9], [5.4, 1.4, 1.7], [0, 1.35, 2.35]], fov: 51 },
+  { id: "replay", start: 27, end: 31, title: "XEM CHẬM", phases: [[0, "Lấy đà"], [1.0, "Khuỷu dẫn trước"], [1.95, "Chạm cầu"], [2.75, "Quật theo"]], hold: 2.1,
+    clock: [[0, 1.12], [1.0, 1.35], [2.0, 1.495], [2.6, 1.51], [4, 1.86]],
+    cam: [[5.2, 1.5, 1.9], [0, 1.55, 2.95], [5.1, 1.5, 1.8], [0, 1.5, 2.5]], fov: 51 },
+  { id: "recap", start: 31, end: 35, title: "LƯU LẠI ĐỂ TẬP", line: "", list: ["Xoay người", "Khuỷu tay cao", "Chạm trước mặt", "Xoay cẳng tay"],
+    clock: [[0, 0.3], [1.7, 1.5], [4, 2.85]],
+    cam: [[4.4, 1.0, 0.1], [0.35, 1.72, 2.5], [4.2, 1.0, 0.2], [0.35, 1.72, 2.5]], fov: 58 },
+];
+// Bản xem trước 10 giây để duyệt chuyển động: ?cut=preview
+const PREVIEW = [
+  { id: "flow", start: 0, end: 6, title: "XOAY NGƯỜI", titles: [[0, "XOAY NGƯỜI"], [2.0, "KHUỶU TAY CAO"], [3.6, "CHẠM CẦU"], [4.9, "QUẬT THEO"]], line: "", hold: 4.2,
+    clock: [[0, 0.1], [1.9, 1.05], [3.0, 1.34], [4.0, 1.493], [4.5, 1.503], [6, 2.0]],
+    cam: [[5.2, 1.5, 1.9], [0, 1.45, 2.5], [5.1, 1.5, 1.8], [0, 1.5, 2.9]], fov: 56 },
+  { id: "forearm", start: 6, end: 10, title: "XOAY CẲNG TAY", line: "Úp cẳng tay, rồi quật theo.", hold: 1.7,
+    clock: [[0, 1.3], [1.4, 1.5], [2.3, 1.525], [4, 2.1]],
+    cam: [[2.3, 2.0, 6.2], [0.1, 1.8, 2.5], [2.0, 2.1, 6.1], [0.0, 1.62, 2.4]], fov: 42 },
+];
+// Ảnh bìa TikTok: ?cut=cover, chụp tại giây 0,2. Lưới trang cá nhân cắt còn khoảng y 240-1680.
+const COVER = [
+  { id: "cover", cover: ["ĐẬP CẦU", "CẮM SÂN"], badge: ["4", "BƯỚC"], start: 0, end: 1, title: "ĐẬP CẦU|CẮM SÂN", line: "4 bước",
+    clock: [[0, 1.42], [0.2, 1.585], [1, 1.7]], shuttle: [0, -0.5, -0.36], // cầu đặt trước mặt vợt (mét) để còn nằm trong ảnh
+    cam: [[4.6, 0.9, 1.2], [0, 1.62, 2.2], [4.6, 0.9, 1.2], [0, 1.62, 2.2]], fov: 52 },
+];
+const SHOTS = { preview: PREVIEW, cover: COVER }[new URLSearchParams(location.search).get("cut")] || FILM;
+const PLAYER = { no: "8", shirt: "#F2542D", trim: "#FFD23F", shorts: "#1D3461", skin: "#F0B48A", hair: "#2B1D16", shoe: "#FFF8E7", sock: "#FFF8E7", racket: "#FFD23F" };
+const RIVAL = { no: "3", shirt: "#3D7DD8", trim: "#FFF8E7", shorts: "#14213D", skin: "#C98A64", hair: "#17100D", shoe: "#FFF8E7", sock: "#14213D", racket: "#F2542D" };
+// ─────────────────────────────────────────────────────────────────────────
+
+const query = new URLSearchParams(location.search);
+const secondsTo = (shot, clock) => { let i = 0; while (i < 400 && mapClock(shot.clock, i / 100) < clock) i++; return shot.start + i / 100; };
+const hits = SHOTS.filter((s) => s.clock[0][1] < M.contact && s.clock.at(-1)[1] > M.contact);
+const st = new ExplainerStage({
+  id: "badminton-smash", title: "Đập cầu 4 bước", duration: SHOTS.at(-1).end, fps: 30, bg: C.wall,
+  aspect: "9:16",
+  chapters: SHOTS.map((s) => ({ title: s.title.replace("|", " "), start: s.start, end: s.end })),
+  captions: SHOTS.map((s) => ({ start: s.start, end: s.end, text: s.line || s.title })),
+  events: [
+    ...SHOTS.slice(1).filter((s) => !s.join).map((s) => [s.start - 0.1, "whoosh", 0.45]),
+    ...hits.flatMap((s) => { const t = secondsTo(s, M.contact); return [[t - 0.12, "whoosh", 0.7], [t, s.weak ? "click" : "stamp", s.weak ? 0.6 : 1]]; }),
+    ...SHOTS.filter((s) => s.list).flatMap((s) => s.list.map((_, i) => [s.start + 0.25 + i * 0.22, "pop", 0.5])),
+  ].map(([t, sfx, gain]) => ({ t, sfx, gain })),
+});
+st.meta.bgm = "kinetic_drums";
+st.meta.lang = "vi";
+st.meta.narration = SHOTS.map((s) => `${s.title.replace("|", " ").toLowerCase()}. ${s.line || (s.list || []).join(", ")}`).join(" ");
+
+await Promise.all([document.fonts.load("100px Anton", "ĐẬP"), document.fonts.load('700 40px "Be Vietnam Pro"', "Đập")]);
+
+// Chuyển động: viết tay, hoặc trích từ video thật bằng ?pose=/my-video/badminton/clips/ten.json
+let clip = smash;
+if (query.get("pose")) {
+  const res = await fetch(query.get("pose"));
+  if (!res.ok) throw new Error(`Không đọc được ${query.get("pose")}: HTTP ${res.status}`);
+  clip = poseClip(await res.json(), M, smash);
+}
+
+const look = createLook(["2d", "stickman"].includes(query.get("look")) ? query.get("look") : "3d", query.get("look") === "stickman" ? BODIES[query.get("body")] || BODIES.white : null);
+if (look.stick) { PLAYER.trim = ROLES.player; RIVAL.trim = ROLES.rival; }
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.shadowMap.enabled = !look.flat;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(45, 1, 0.1, 80);
+scene.background = new THREE.Color(C.wall);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd8c8a8, 1.5));
+const sun = new THREE.DirectionalLight(0xfff3dd, 2.1);
+sun.position.set(5, 9, 0.5); sun.target.position.set(0, 0, 2);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = 0.02;
+Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 7, bottom: -7, near: 1, far: 24 });
+const court = createCourt(look);
+scene.add(sun, sun.target, court);
+const player = createAthlete(look, PLAYER), rival = createAthlete(look, RIVAL), shuttle = createShuttle(look);
+const trail = createTrail(C.hot);
+scene.add(player.root, rival.root, shuttle.root, trail.mesh);
+// Bóng tròn dưới chân cho kiểu 2D (không dùng đổ bóng thật).
+const blobs = [0, 1].map(() => {
+  const m = new THREE.Mesh(new THREE.CircleGeometry(0.42, 40), new THREE.MeshBasicMaterial({ color: "#0A5552" }));
+  m.rotation.x = -Math.PI / 2; m.visible = look.flat; scene.add(m); return m;
+});
+
+const AWAY = [-0.5, 0, -4.3];
+/**
+ * Một pha đánh: nhân vật, điểm chạm và đường cầu cùng suy ra từ khung xương, nên vợt và cầu luôn khớp nhau.
+ * Cầu bay chậm dần vì sức cản, và lật núm về trước sau khi rời lưới vợt.
+ */
+function rally(motion, home, flight, path) {
+  const poseAt = (clock) => place(motion.at(clock), home, -1), hitPose = poseAt(M.contact), face = hitPose.face;
+  const hit = V.add(player.sweetSpot(hitPose), V.mul(face, 0.045)), leave = path(hit, face);
+  const arrive = (u) => bezier([AWAY[0], 1.2, AWAY[2]], [hit[0] + 0.5, 5.6, hit[2] - 2.7], hit, u);
+  const drag = (u) => Math.log(1 + 2.2 * u) / Math.log(3.2);
+  const at = (clock) => clock < M.contact ? arrive(clamp((clock + 0.35) / (M.contact + 0.35))) : leave(drag(clamp((clock - M.contact) / flight)));
+  const velocity = (clock) => { const a = clock < M.contact ? clock - 0.004 : clock, b = V.sub(at(a + 0.004), at(a)); return V.len(b) > 1e-6 ? V.norm(b) : V.norm(V.sub(leave(1), leave(0.97))); };
+  const lift = V.norm(V.reject([0, 1, 0], face));
+  return { poseAt, hit, face, flight, leave, at, trace: (clock) => drag(clamp((clock - M.contact) / flight)),
+    /** Hướng núm cầu: lúc chạm núm tì vào lưới vợt, sau đó lật nửa vòng để dẫn đầu. */
+    cork(clock) {
+      const back = V.mul(face, -1), d = clock - M.contact;
+      if (d < 0) return V.norm(V.lerp(velocity(clock), back, smoothstep(-0.03, 0, d)));
+      const a = Math.PI * smoothstep(0.004, 0.06, d);
+      return V.norm(V.lerp(V.add(V.mul(back, Math.cos(a)), V.mul(lift, Math.sin(a))), velocity(clock), smoothstep(0.05, 0.08, d)));
+    } };
+}
+const power = rally(clip, [0, 0, 3], 0.45, (hit, face) => {
+  // Rời vợt đúng hướng mặt vợt, rồi trọng lực và sức cản kéo xuống sàn.
+  const far = V.add(hit, V.mul(face, 3.9)), land = [hit[0] + face[0] * 6.9, 0.06, hit[2] + face[2] * 6.9];
+  return (u) => bezier(hit, far, land, u);
+});
+const soft = rally(weak, [0, 0, 2.6], 0.95, (hit) => (u) => {
+  const net = [hit[0] - 0.1, 1.2, 0.07], k = clamp(u / 0.62);
+  if (u < 0.62) return bezier(hit, [hit[0], hit[1] + 0.12, hit[2] * 0.45], net, k);
+  const f = (u - 0.62) / 0.38; return [net[0], lerp(net[1], 0.06, f * f), 0.07 + 0.12 * f];
+});
+const HIT = power.hit, LAND = power.leave(1);
+
+const c = st.ctx, INK = C.ink, HI = C.hot; // cam = màu chú thích duy nhất
+const px = (p) => { const v = new THREE.Vector3(...p).project(camera); return [(v.x + 1) * st.W / 2, (1 - v.y) * st.H / 2]; };
+const unit = () => st.isPortrait ? 1 : 0.8;
+let marks = 0, labels = 0, current = null, boxes = [], queue = [];
+function stroke(pts, color = HI, w = MARKS.line, dash = null) {
+  if (pts.length > 1) marks++;
+  c.save(); c.lineCap = c.lineJoin = "round";
+  const path = () => { c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); };
+  if (dash) c.setLineDash(dash);
+  path(); c.strokeStyle = INK; c.lineWidth = (w + MARKS.edge) * unit(); c.stroke();
+  path(); c.strokeStyle = color; c.lineWidth = w * unit(); c.stroke();
+  c.restore();
+}
+function arrow(pts, color = HI, w = MARKS.line + 1, dash = null) {
+  if (pts.length < 3) return;
+  stroke(pts, color, w, dash);
+  const [x, y] = pts.at(-1), [a, b] = pts.at(-3), k = unit() * w / 10;
+  c.save(); c.translate(x, y); c.rotate(Math.atan2(y - b, x - a)); c.scale(k, k);
+  c.beginPath(); c.moveTo(26, 0); c.lineTo(-20, -24); c.lineTo(-10, 0); c.lineTo(-20, 24); c.closePath();
+  c.fillStyle = color; c.strokeStyle = INK; c.lineWidth = 5; c.lineJoin = "round"; c.stroke(); c.fill(); c.restore();
+}
+/** Nảy vào; chặn ở 0 vì easeOutBack có thể âm rất nhỏ ở khung đầu. */
+function popIn(k) { return Math.max(0, Easing.easeOutBack(clamp(k))); }
+function ring([x, y], k, r = MARKS.ring, color = HI) {
+  if (k <= 0) return; marks++;
+  c.save(); c.beginPath(); c.arc(x, y, r * unit() * popIn((k)), 0, TAU);
+  c.strokeStyle = INK; c.lineWidth = (MARKS.line + MARKS.edge) * unit(); c.stroke(); c.strokeStyle = color; c.lineWidth = MARKS.line * unit(); c.stroke(); c.restore();
+}
+/** Nhãn dính vào một điểm 3D, tự kẹp trong vùng an toàn của TikTok. */
+function tag(text, [x, y], dx, dy, k) {
+  if (k <= 0) return; labels++;
+  const size = 40 * (st.isPortrait ? 1 : 0.85), font = `700 ${size}px "Be Vietnam Pro"`;
+  c.save(); c.font = font; const w = c.measureText(text).width + size * 1.1; c.restore();
+  const h = size * 1.75, e = popIn((k));
+  const left = st.isPortrait ? 40 : st.W * 0.44, right = st.isPortrait ? st.W - 40 : st.W - 60;
+  const cx = clamp(x + dx * unit(), left + w / 2, right - w / 2), cy = y + dy * unit();
+  stroke([[x, y], [lerp(x, cx, clamp(e)), lerp(y, cy, clamp(e))]], C.line, 5); marks--; // đường dẫn thuộc về nhãn
+  boxes.push([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2]);
+  const alpha = c.globalAlpha;
+  queue.push(() => {
+  c.save(); c.globalAlpha = alpha; c.translate(cx, cy); c.scale(e, e);
+  c.beginPath(); c.roundRect(-w / 2, -h / 2, w, h, h * 0.28); c.fillStyle = C.line; c.strokeStyle = INK; c.lineWidth = 6; c.stroke(); c.fill();
+  st.drawText(text, 0, 2, { size, weight: 700, family: '"Be Vietnam Pro"', color: INK, align: "center", baseline: "middle", role: "label" });
+  c.restore();
+  });
+}
+const grow = (pts, k) => pts.slice(0, Math.max(0, Math.round(pts.length * clamp(k))));
+const sample = (fn, n = 40) => Array.from({ length: n + 1 }, (_, i) => fn(i / n));
+
+/**
+ * Chú thích hiện theo lượt: mỗi lượt giải thích MỘT ý, tự mờ trước khi lượt sau bắt đầu.
+ * cue(u, từ, đến, vẽ): `k` chạy 0 -> 1 trong 0,45 giây đầu để vẽ nét lớn dần.
+ */
+function cue(u, from, to, draw) {
+  if (u <= from || u >= to) return;
+  c.save(); c.globalAlpha = Math.min(1, (to - u) / 0.25);
+  draw(smoothstep(from, from + 0.45, u)); c.restore();
+}
+/** Quỹ đạo tâm mặt vợt giữa hai mốc của cú đánh. */
+const racketPath = (from, to, n = 48) => to <= from ? [] : sample((s) => px(player.sweetSpot(power.poseAt(lerp(from, to, s)))), n);
+const floorRing = ([x, , z], r, k) => { stroke(sample((s) => px([x + r * k * Math.cos(s * TAU), 0.02, z + r * k * Math.sin(s * TAU)]))); };
+const turnArc = (p, k) => { const m = V.lerp(p.la, p.ra, 0.5); arrow(grow(sample((s) => { const a = -Math.PI / 2 + s * 1.5; return px([m[0] + 0.72 * Math.cos(a), 0.02, m[2] + 0.72 * Math.sin(a)]); }), k)); };
+/** Úp cẳng tay (tay phải): lòng bàn tay từ trái, qua phía trước, sang phải. Vẽ nửa vòng gần máy khi nhìn từ sau. */
+function spinArc(p, k) {
+  const axis = V.norm(V.sub(p.rw, p.re)), mid = V.lerp(p.re, p.rw, 0.45), e1 = V.norm(V.reject([1, 0, 0], axis));
+  const e2 = [axis[1] * e1[2] - axis[2] * e1[1], axis[2] * e1[0] - axis[0] * e1[2], axis[0] * e1[1] - axis[1] * e1[0]];
+  arrow(grow(sample((s) => { const a = 0.5 - s * 3.5; return px(V.add(mid, V.add(V.mul(e1, 0.2 * Math.cos(a)), V.mul(e2, 0.2 * Math.sin(a))))); }), k));
+  return px(mid);
+}
+const elbowMark = (p, k) => {
+  const y = p.rs[1], z = p.rs[2];
+  stroke([px([p.rs[0], y, z - 0.7]), px([p.rs[0], y, z - 0.7 + 1.3 * k])], C.line, MARKS.guide, [16, 16]); ring(px(p.re), k);
+};
+
+const notes = {
+  cover(u, p, clock) {
+    marks++; // buộc vẽ lại nhân vật đè lên chữ
+    const shot = COVER[0], P = st.isPortrait, k = P ? 1 : 0.62, x = P ? 540 : 430, y = P ? 530 : 380;
+    const fit = (text, width) => { c.font = "100px Anton"; return 100 * width / c.measureText(text).width; };
+    const a = fit(shot.cover[0], 715 * k), b = fit(shot.cover[1], 740 * k), cy = y + b * 1.03;
+    c.save(); c.globalAlpha = 0.45; display("STICKMAN BADMINTON", st.W / 2 + (P ? 0 : 330), st.H - 52 * k, 62 * k, { color: C.line, align: "center", role: "chip" }); c.restore();
+    // vệt cầu lao xuống
+    const tail = px(player.sweetSpot(p)), head = px(V.add(player.sweetSpot(p), shot.shuttle)), dx = head[0] - tail[0], dy = head[1] - tail[1], len = Math.hypot(dx, dy) || 1;
+    [0, 34, -34].forEach((off, i) => { const from = i ? 0.42 : 0.3, ox = -dy / len * off * k, oy = dx / len * off * k; stroke([[tail[0] + dx * from + ox, tail[1] + dy * from + oy], [tail[0] + dx * 0.72 + ox, tail[1] + dy * 0.72 + oy]], i ? C.line : HI, i ? 8 : 14); });
+    st.drawText(shot.cover[0], x, y, { size: a, weight: 400, family: "Anton", color: INK, align: "center", role: "headline" });
+    c.save(); c.translate(x, cy); c.rotate(-0.025);
+    c.font = `${b}px Anton`; // khối chữ ôm theo nét thật, gồm cả dấu
+    const m = c.measureText(shot.cover[1]), up = m.actualBoundingBoxAscent, down = m.actualBoundingBoxDescent, pad = 38 * k, h = up + down + pad * 2;
+    c.beginPath(); c.roundRect(-440 * k, -h / 2, 880 * k, h, 30 * k); c.fillStyle = HI; c.strokeStyle = INK; c.lineWidth = 14 * k; c.stroke(); c.fill();
+    st.drawText(shot.cover[1], 0, (up - down) / 2, { size: b, weight: 400, family: "Anton", color: C.line, align: "center", role: "headline" });
+    c.restore();
+    const [bx, by] = P ? [180, 1085] : [330, 830];
+    c.save(); c.translate(bx, by); c.rotate(-0.12); c.beginPath(); c.arc(0, 0, 132 * k, 0, TAU);
+    c.fillStyle = C.accent; c.strokeStyle = INK; c.lineWidth = 14 * k; c.stroke(); c.fill();
+    display(shot.badge[0], 0, -26 * k, 150 * k, { align: "center", baseline: "middle" });
+    display(shot.badge[1], 0, 70 * k, 60 * k, { align: "center", baseline: "middle" }); c.restore();
+  },
+  turn(u, p) {
+    cue(u, 0.5, 2.1, (k) => { turnArc(p, smoothstep(0.5, 1.7, u)); tag("Xoay hông", px([p.lh[0], 0.02, p.lh[2]]), 250, 190, k); });
+    cue(u, 2.2, 3.85, (k) => { floorRing(p.rt, 0.3, k); tag("Dồn chân phải", px(p.rt), -90, 150, k); });
+  },
+  elbow(u, p) {
+    cue(u, 1.5, 3.0, (k) => { elbowMark(p, k); tag("Cao hơn vai", px(p.re), -130, -190, k); });
+    cue(u, 3.05, 3.9, () => arrow(grow(racketPath(1.1, 1.36), smoothstep(3.05, 3.5, u))));
+  },
+  contact(u, p) {
+    cue(u, 1.35, 2.35, (k) => { ring(px(HIT), k, 100); tag("Điểm chạm", px(HIT), -270, 70, k); });
+    cue(u, 2.4, 3.35, (k) => {
+      const s = p.rs, y = HIT[1] - 0.3;
+      stroke([px([s[0], s[1] + 0.1, s[2]]), px([s[0], lerp(s[1] + 0.1, HIT[1] + 0.1, k), s[2]])], C.line, MARKS.guide, [16, 16]);
+      arrow(grow(sample((q) => px([s[0], y, lerp(s[2], HIT[2], q)]), 14), k)); tag("Trước vai", px([s[0], y, s[2]]), -220, 30, k);
+    });
+  },
+  forearm(u, p) {
+    cue(u, 0.7, 2.25, (k) => tag("Cẳng tay", spinArc(p, smoothstep(0.8, 1.7, u)), 270, 60, k));
+    cue(u, 2.5, 3.85, () => arrow(racketPath(1.51, Math.min(1.8, mapClock(SHOTS.find((s) => s.id === "forearm").clock, u)))));
+  },
+  full(u, p, clock) {
+    if (clock > M.contact) cue(u, 1.68, 2.9, () => stroke(sample((q) => px(power.leave(q * power.trace(clock))))));
+    cue(u, 2.28, 3.05, (k) => { floorRing(LAND, 0.45, k); tag("Cắm sân", px(LAND), -170, -250, k); });
+  },
+  replay(u, p, clock) { cue(u, 1.0, 3.9, () => { const w = racketPath(Math.max(1.36, clock - 0.16), Math.min(clock, 1.78)); if (w.length) stroke(w); }); },
+  flow(u, p) {
+    cue(u, 0.5, 1.5, () => turnArc(p, smoothstep(0.5, 1.3, u)));
+    cue(u, 2.5, 3.4, (k) => { elbowMark(p, k); tag("Cao hơn vai", px(p.re), -130, -190, k); });
+    cue(u, 3.95, 4.55, (k) => { ring(px(HIT), k, 92); tag("Điểm chạm", px(HIT), -270, 70, k); });
+    cue(u, 4.75, 5.7, () => arrow(racketPath(1.51, Math.min(1.8, mapClock(PREVIEW[0].clock, u)))));
+  },
+};
+
+const display = (text, x, y, size, opts = {}) => st.drawText(text, x, y, { size, weight: 400, family: "Anton", color: INK, role: "headline", ...opts });
+const pick = (list, u) => list.findLast(([from]) => u >= from);
+function copy(shot, u) {
+  const P = st.isPortrait, x = P ? 64 : 96, width = P ? 900 : 660;
+  if (!P) { // khổ ngang: cột chữ riêng bên trái
+    c.beginPath(); c.moveTo(0, 0); c.lineTo(860, 0); c.lineTo(760, st.H); c.lineTo(0, st.H); c.closePath();
+    c.fillStyle = C.wall; c.fill(); stroke([[860, -20], [760, st.H + 20]], C.accent, 12); marks--; // khung trang trí, không phải chú thích
+  }
+  const [since, title] = shot.titles ? pick(shot.titles, u) : [0, shot.title], lines = title.split("|"), size = P ? 142 : 122, lead = size * 1.24;
+  let y = P ? 178 : shot.list ? 190 : 300;
+  const still = shot.start === 0 || shot.join; // khung đầu phim và cảnh nối: chữ đứng sẵn
+  const enter = (d) => still && !since ? 1 : Easing.easeOutCubic(clamp((u - since - d) / 0.28));
+  if (shot.step) {
+    c.save(); c.globalAlpha = enter(0);
+    for (let i = 1; i <= 4; i++) {
+      c.beginPath(); c.roundRect(x + (i - 1) * 92, y, 80, 16, 8);
+      c.fillStyle = i <= shot.step ? C.hot : "#14213D2B"; c.fill();
+    }
+    st.drawText(`BƯỚC ${shot.step}`, x + 4 * 92 + 14, y + 9, { size: 38, weight: 700, family: '"Be Vietnam Pro"', color: C.hot, baseline: "middle", role: "chip" });
+    c.restore(); y += 42;
+  }
+  lines.forEach((text, i) => {
+    const k = enter(0.04 + i * 0.09);
+    display(text, x - 60 * (1 - k), y + size * 1.12 + i * lead, size, { alpha: k, maxWidth: width });
+  });
+  y += size * 1.12 + (lines.length - 1) * lead + (P ? 82 : 78);
+  if (shot.line) st.drawParagraph(shot.line, x, y, P ? 860 : 640, 60, { size: P ? 46 : 42, weight: 700, family: '"Be Vietnam Pro"', color: INK, alpha: enter(0.22) });
+  if (shot.phases) { const [from, text] = pick(shot.phases, u); st.drawText(text, x, y, { size: P ? 46 : 42, weight: 700, family: '"Be Vietnam Pro"', color: C.hot, alpha: Easing.easeOutCubic(clamp((u - from) / 0.2)) }); }
+  (shot.list || []).forEach((text, i) => {
+    const k = popIn(((u - 0.25 - i * 0.22) / 0.3)), yy = y + 4 + i * 88;
+    if (k <= 0) return;
+    c.save(); c.translate(x + 32, yy); c.scale(k, k);
+    c.beginPath(); c.arc(0, 0, 32, 0, TAU); c.fillStyle = C.hot; c.fill();
+    display(String(i + 1), 0, 2, 38, { color: C.line, align: "center", baseline: "middle", role: "chip" }); c.restore();
+    st.drawText(text, x + 88, yy + 2, { size: 48, weight: 700, family: '"Be Vietnam Pro"', color: INK, baseline: "middle", alpha: clamp(k) });
+  });
+}
+
+function mapClock(keys, u) {
+  return pchip(keys.map((k) => k[0]), keys.map((k) => k[1]), u, true);
+}
+
+window.HOLDS = SHOTS.filter((s) => s.hold).map((s) => ({ id: s.id, t: s.start + s.hold }));
+const pxPerMetre = (q) => { const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion), a = px(q), b = px(V.add(q, [up.x, up.y, up.z])); return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+window.AUDIT = () => ({ bone: boneError(current), shape: silhouette(current, px, pxPerMetre(current.head), STICKMAN.limb, STICKMAN.head), marks, labels, clock: audit.clock, shot: audit.id, cover: covered(), style: player.spec === rival.spec ? player.spec : "khác nhau" });
+let audit = {};
+/** Nhãn có đè lên người, vợt hoặc cầu không (pixel lấn vào, 0 = sạch). */
+function covered() {
+  const m = pxPerMetre(current.head), grip = px(current.rw), racketTip = px(V.add(player.sweetSpot(current), V.mul(current.racket, 0.12)));
+  const caps = [...segments(current).map(([, a, b]) => [px(a), px(b), STICKMAN.limb * m]), [px(current.head), px(current.head), STICKMAN.head * m], [grip, racketTip, 0.03 * m],
+    [px(player.sweetSpot(current)), px(player.sweetSpot(current)), 0.1 * m], [px(audit.shuttle), px(audit.shuttle), 0.06 * m]];
+  let worst = 0;
+  for (const [x0, y0, x1, y1] of boxes) for (const [a, b, r] of caps) for (let i = 0; i <= 12; i++) {
+    const x = lerp(a[0], b[0], i / 12), y = lerp(a[1], b[1], i / 12), d = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1));
+    worst = Math.max(worst, r - d);
+  }
+  return worst;
+}
+let sized = "";
+st.start((t) => {
+  const index = Math.max(0, SHOTS.findIndex((s) => t < s.end)), shot = t >= st.meta.duration ? SHOTS.at(-1) : SHOTS[index];
+  const u = t - shot.start, dur = shot.end - shot.start, clock = mapClock(shot.clock, u), P = st.isPortrait;
+  if (sized !== st.aspect) { sized = st.aspect; renderer.setSize(st.W, st.H, false); look.setHeight(st.H); }
+
+  const act = shot.weak ? soft : power, p = act.poseAt(clock);
+  player.update(p);
+  // Vệt vợt chỉ hiện quanh cú vung, theo thời gian video nên tự tan khi dừng hình.
+  const edges = Array.from({ length: trail.n }, (_, i) => {
+    const q = act.poseAt(Math.min(clock, mapClock(shot.clock, Math.max(0, u - 0.22 * (1 - i / (trail.n - 1))))));
+    const mid = player.sweetSpot(q), dir = V.norm(q.racket);
+    return [V.add(mid, V.mul(dir, 0.13)), V.add(mid, V.mul(dir, -0.13))];
+  });
+  trail.update(edges, 0.85 * smoothstep(1.36, 1.42, clock) * (1 - smoothstep(1.62, 1.74, clock)) * (shot.weak ? 0 : 1));
+  const wide = Boolean(shot.wide);
+  rival.root.visible = wide;
+  if (wide) rival.update(place(defend.at(clock), AWAY, 1));
+  const at = shot.shuttle ? V.add(player.sweetSpot(p), shot.shuttle) : act.at(clock); audit = { clock, id: shot.id, shuttle: at };
+  shuttle.set(at, shot.shuttle ? V.norm(shot.shuttle) : act.cork(clock));
+  blobs[0].position.set(p.lh[0], 0.012, (p.la[2] + p.ra[2]) / 2);
+  blobs[1].position.set(AWAY[0], 0.012, AWAY[2]); blobs[1].visible = look.flat && wide;
+
+  // Máy quay trôi chậm liên tục.
+  const e = Easing.easeInOutCubic(clamp(u / dur)) * 0.6 + (u / dur) * 0.4;
+  const from = V.lerp(shot.cam[0], shot.cam[2], e), to = V.lerp(shot.cam[1], shot.cam[3], e);
+  camera.position.set(from[0], from[1], from[2]); camera.lookAt(...to); court.faceLogo(shot.cover ? NaN : from[2]);
+  camera.fov = shot.fov * (P ? 1 : 0.86); camera.aspect = st.W / st.H; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+  camera.projectionMatrix.elements[P ? 9 : 8] = P ? 0.2 : -0.36; // chừa chỗ cho chữ
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  renderer.render(scene, camera);
+  c.drawImage(renderer.domElement, 0, 0, st.W, st.H);
+
+  marks = labels = 0; current = p; boxes = []; queue = [];
+  notes[shot.id]?.(u, p, clock);
+  // Vẽ lại riêng người, vợt, cầu lên trên để chú thích không bao giờ đi xuyên qua nhân vật.
+  if (marks || labels) {
+    const hidden = [court, rival.root, trail.mesh, ...blobs].filter((o) => o.visible), back = scene.background;
+    hidden.forEach((o) => { o.visible = false; }); scene.background = null; renderer.shadowMap.autoUpdate = false;
+    renderer.setClearColor(0x000000, 0); renderer.render(scene, camera); c.drawImage(renderer.domElement, 0, 0, st.W, st.H);
+    hidden.forEach((o) => { o.visible = true; }); scene.background = back; renderer.shadowMap.autoUpdate = true;
+  }
+  queue.forEach((draw) => draw());
+  if (!shot.cover) copy(shot, u);
+
+  // Vệt quét chuyển cảnh.
+  const cut = SHOTS.slice(1).filter((q) => !q.join).map((q) => t - q.start).find((d) => Math.abs(d) < 0.16);
+  if (cut !== undefined) {
+    const x = lerp(-st.W * 0.9, st.W * 1.5, (cut + 0.16) / 0.32), w = st.W * 0.62, k = st.H * 0.16;
+    for (const [dx, col] of [[-70, INK], [0, C.accent]]) {
+      c.beginPath(); c.moveTo(x + k + dx, 0); c.lineTo(x + k + w - dx, 0); c.lineTo(x - k + w - dx, st.H); c.lineTo(x - k + dx, st.H); c.fillStyle = col; c.fill();
+    }
+  }
+});
+</script>
+</body>
+</html>
