@@ -86,4 +86,4 @@ Sửa sau đó: sửa `film.js` rồi `build` lại; câu nào đổi lời mớ
 - Hình chỉ phụ thuộc thời gian `t`: không `Math.random()`, `Date.now()`.
 - Giữ nhận diện kênh: nhân vật, màu, font, logo trên sân. Cam = mình, xanh = đối thủ, vàng = đồng đội (đánh đôi).
 - Giọng mặc định Hoài My của Microsoft (`edge-tts`): lời đọc được gửi tới Microsoft. `--voice <ID>` dùng ElevenLabs, tốn credit, cần `ELEVENLABS_API_KEY` trong `.env` (chạy `node --env-file=.env ...`); chỉ dùng khi người dùng yêu cầu. Không in khoá ra màn hình.
-- Không tự đăng, không commit khi chưa được yêu cầu. `video.mp4` và `source/` không vào git; clone về thì chạy `studio build <tên>` để dựng lại.
+- Không tự đăng, không commit khi chưa được yêu cầu. Cả thư mục `videos/` không vào git: nguồn của một video chỉ còn trên máy. Video nào cần giữ để dựng lại hoặc làm mẫu thì chép `film.js` vào `mau/film/` (phim không lời: chép `phim/` thành một thư mục trong `mau/`) trước khi dọn.
