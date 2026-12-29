@@ -23,6 +23,16 @@ export function beat(rally, [wide, zoom], total) {
   return { length: total, clock: [...p.clock.slice(0, -1), add(p.clock.at(-1), true)], cam: [...p.cam.slice(0, -1), add(p.cam.at(-1), false)] };
 }
 
+/**
+ * Cảnh kể chuyện: clock viết tay, máy đi từ góc a sang góc b. score = [điểm trước, điểm sau]: bảng điểm đổi đúng lúc cầu rơi
+ * (mốc cầu rơi phải có trong clock); chỉ có điểm trước thì bảng giữ nguyên.
+ */
+export function staged(rally, clock, [a, b], score) {
+  const length = clock.at(-1)[0], land = rally.shots.at(-1).t, hit = clock.find(([, t]) => t === land)?.[0], [before, after] = score || [];
+  if (after && hit === undefined) throw new Error(`${rally.id}: clock thiếu mốc cầu rơi ${land}`);
+  return { length, clock, cam: [[0, ...a], [length, ...b]], ...(score ? { score: [[0, ...before], ...(after ? [[hit, ...after]] : [])] } : {}) };
+}
+
 /** Thêm một lượt phông qua lại (2,8 giây) phía trước pha cầu, cho cảnh có lời dài. Pha gốc phải mở bằng cú "over" của đối thủ ở giây -0.35. */
 export function longer(r, lead = 2.8) {
   const feed = r.shots[0]; if (feed.who !== "far" || feed.kind !== "over") throw new Error(`${r.id}: longer() cần cú mở của đối thủ (over)`);
@@ -45,6 +55,6 @@ export function voiceLines(film) {
   return shots.flatMap((s, i) => {
     if (!s.say) return [];
     let j = i; while (shots[j + 1]?.join && !shots[j + 1].say) j++;
-    return [{ id: s.id, start: +(s.start + (s.sayAt ?? 0.1)).toFixed(3), end: +(shots[j].end - 0.05).toFixed(3), text: s.say }];
+    return [{ id: s.id, start: +(s.start + (s.sayAt ?? 0.1)).toFixed(3), end: +(shots[j].end - 0.05).toFixed(3), text: s.say, ...(film.voices?.[s.by] ? { voice: film.voices[s.by] } : {}) }]; // film.voices = { cam: { name, rate, pitch } }, cảnh có by: "cam" = ai đang nói
   });
 }

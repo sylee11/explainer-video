@@ -6,7 +6,19 @@
 |---|---|---|
 | Mở đầu | 3-9 giây | Thấy trọn cú đánh, cầu rơi trước giây 1,5. Chữ nêu nỗi đau hoặc kết quả, không chào hỏi. Rồi hé ý đáng chờ nhất ở cuối video |
 | Mỗi ý | 8-15 giây, 2-3 cảnh | Mỗi cảnh 4-8 giây: một pha cầu, một tiêu đề hai dòng, một câu đọc. Kết bằng quay chậm, vòng đáp, "+1" |
-| Kết | 4-7 giây | Danh sách các ý để chụp màn hình, lý do để lưu, một câu hỏi dễ trả lời bằng một con số, mời bình luận |
+| Kết | 3-7 giây | Chọn theo nội dung, xem "Chọn cách kết" |
+
+Bảng trên là gợi ý, không phải khuôn. Người dùng đã chê video làm theo mẫu có sẵn: mỗi kịch bản tự chọn cách kết, cách đánh số, hình minh hoạ theo nội dung của nó, và khác hai video gần nhất.
+
+**Chọn cách kết:**
+| Nội dung | Kết hợp lý |
+|---|---|
+| Cần tra lại lúc khác (mua vợt, luật) | Bảng tóm tắt, nhắc lưu |
+| Lỗi, thói quen, sức khoẻ | Lặp lại cảnh mở đầu nhưng lần này làm đúng, một câu động viên |
+| Tranh cãi, vui, các kiểu người | Câu hỏi hoặc rủ tag bạn |
+| Câu chuyện | Hình ảnh cuối có dư vị, không hỏi |
+
+Chỉ hỏi người xem khi câu hỏi tự nhiên trong đời thật. Đừng hỏi "bạn dính mấy cái?" khi đang nói chuyện đau, bệnh; nói "bạn kiểm tra thử xem mình dính lỗi nào nhé". Danh sách dấu hiệu thì dùng dấu "!" (`mark`), chỉ đánh số khi có thứ tự. Lời khuyên trừu tượng ("tăng từ từ") phải kèm ví dụ cụ thể nhìn thấy được (lịch tuần `week`).
 
 Đặt ý mạnh nhất ở cuối. Nếu nói về lỗi: sai trước (`pointText: "-1"`), đúng sau.
 
@@ -36,7 +48,7 @@ Tự đọc lại cả bài: xoá một câu mà không mất gì thì bỏ câu
 - Lời đọc bổ sung cho chữ trên hình, không đọc lại y nguyên.
 
 ## Chữ trên hình
-- Tiêu đề hai dòng, mỗi dòng tối đa khoảng 14 ký tự, in hoa. Nhãn 2-3 chữ.
+- Tiêu đề hai dòng, mỗi dòng 14 ký tự là đẹp, tối đa 16, in hoa. Nhãn tên cú đánh 2-3 chữ, nhãn thoại trên đầu người tối đa bốn chữ (khoảng 16 ký tự).
 - Từ dùng quen ở sân phong trào: phông cầu, bỏ nhỏ, chéo sâu, đập, ép cuối sân, trái tay.
 
 ## Thumbnail (3:4)
@@ -56,7 +68,22 @@ Lưu lại, ra sân thử nhé! Bạn chọn chiêu số mấy? 👇
 
 - Dòng đầu là title: khớp câu mở đầu của video, có từ khoá người ta sẽ tìm ("đánh đơn", "phông cầu"), tối đa khoảng 70 ký tự, không hứa điều video không có.
 - 4-6 hashtag đúng chủ đề. Đừng nói là "đang thịnh hành" nếu chưa tra.
-- Title thay thế và bình luận ghim đưa trong câu trả lời, không để trong file.
+- `title.md` được dán nguyên lên TikTok: title thay thế đưa trong câu trả lời, bình luận ghim để ở `binh-luan-ghim.md`.
+
+## Video câu chuyện
+- Gọi nhân vật bằng màu cho khớp hình: Cam, Vàng, Xanh. Giữ một ngôi kể suốt video; đừng trộn "mình" và "Cam".
+- Bỏ khung "ý một, ý hai", bỏ danh sách ở cảnh kết. Sườn chung: muốn gì → vướng → tệ hơn → bước ngoặt → kết khác điều người xem đoán. Đổi kiểu bước ngoặt giữa các video:
+  - Truyền lại: được giúp, rồi làm đúng điều đó cho người khác (`buoi-dau-ra-san`).
+  - Tự nhận ra: một lần đánh hư làm lộ ra điều mình hiểu sai bấy lâu (`thua-mai-ong-chu`).
+  - Hiểu lầm: hai người cùng đúng, chỉ là chưa nghe nhau.
+  - Đổi vai: người chê phải làm thử việc mình chê.
+- Một câu thoại lặp lại ba lần, lần cuối nghe khác nghĩa, là cách nối chuyện rẻ và hay.
+- Gài trước bước ngoặt: người sắp giúp phải thấy được nhân vật đang buồn. Người được giúp phải có phản ứng.
+- Ai nhìn ai quan trọng thì máy phải tiến gần; góc rộng không đọc được hướng mặt.
+- Không giảng bài học. Để hình và một câu thoại ngắn nói thay; có thể để ngỏ một chi tiết cho người xem tranh luận.
+- Chừa khoảng lặng sau câu đùa và trước bước ngoặt: ghi `(lặng 1,3 giây)` trong cột Hình, lint sẽ cộng vào.
+- Hư cấu thì nói rõ ngay đầu video ("Cam là người que") và trong title.
+- Câu hỏi cuối gắn với trải nghiệm riêng của người xem; đừng dùng lại câu mời của video hay kịch bản khác (`pipeline catalog`).
 
 ## Đúng với sân thật ở Việt Nam
 - Một sân vãng lai thường có 6-8 người thay phiên. Thiếu một người vẫn đánh 2-2, không ai phải đánh 1 chấp 2. Cái bực khi bùng kèo là giữ chỗ làm người khác bị từ chối, và tiền sân chia cho ít người hơn.

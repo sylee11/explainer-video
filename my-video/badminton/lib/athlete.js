@@ -2,6 +2,7 @@
 import * as THREE from "/node_modules/three/build/three.module.js";
 import { V } from "./motion-clip.js";
 import { STICKMAN as SM } from "./stickman-style.js";
+import { createFace } from "./face.js";
 
 const INK = 0x14213d;
 
@@ -181,10 +182,11 @@ export function createAthlete(look, kit) {
     const cap = add(new THREE.SphereGeometry(0.137, 36, 18, 0, Math.PI * 2, 0, Math.PI * 0.5), mats.hair, 0, 0.022, -0.012, 0.98, 1.0, 1.0);
     cap.rotation.x = -0.34;
   }
-  add(new THREE.TorusGeometry(0.127, 0.0125, 10, 48), mats.trim, 0, 0.034, 0, stick ? 1.11 : 0.985, stick ? 1.11 : 1.02, 1, false).rotation.x = Math.PI / 2 - 0.22;
+  const headband = add(new THREE.TorusGeometry(0.127, 0.0125, 10, 48), mats.trim, 0, 0.034, 0, stick ? 1.11 : 0.985, stick ? 1.11 : 1.02, 1, false), eyes = [];
+  headband.rotation.x = Math.PI / 2 - 0.22;
   for (const s of [-1, 1]) {
     if (!stick) add(new THREE.SphereGeometry(0.03, 14, 10), mats.skin, s * 0.121, -0.012, -0.006, 0.6, 1.1, 0.9);
-    add(new THREE.SphereGeometry(0.014, 14, 10), eyeMat, s * 0.044, -0.006, stick ? 0.132 : 0.117, 0.85, 1.35, 0.5, false);
+    eyes[eyes.length] = add(new THREE.SphereGeometry(0.014, 14, 10), eyeMat, s * 0.044, -0.006, stick ? 0.132 : 0.117, 0.85, 1.35, 0.5, false);
   }
   if (!stick) add(new THREE.SphereGeometry(0.017, 14, 10), mats.skin, 0, -0.034, 0.124, 1, 1, 1, false);
 
@@ -213,8 +215,14 @@ export function createAthlete(look, kit) {
     obj.quaternion.setFromRotationMatrix(basis.makeBasis(new THREE.Vector3().crossVectors(Y, Z), Y, Z));
   };
 
+  let face = null;
   return {
     root,
+    /** Mặt có biểu cảm (lib/face.js), chỉ bật khi phim khai `face`: thay hai chấm mắt, băng đầu nhích lên trán chừa chỗ cho lông mày. */
+    setFace(q) {
+      if (!face) { face = createFace(SM.head); head.add(face.mesh); eyes.forEach((m) => { m.visible = false; }); headband.position.set(0, 0.078, -0.012); headband.scale.set(0.98, 0.98, 1); }
+      face.draw(q);
+    },
     /** Dấu vân tay hình dáng, để tools/check-style.mjs so giữa các nhân vật. */
     spec: JSON.stringify(stick ? { SM, body: look.body } : { full: look.flat }),
     /** `p` là khớp trong toạ độ thế giới (đã qua place()). */

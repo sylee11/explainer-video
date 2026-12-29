@@ -73,8 +73,26 @@ const smashTracks = {
 const smashSmooth = { default: 0.022, pelvis: 0.018, rHand: 0.012, racket: 0.007, face: 0.012, rElbow: 0.016, rToe: 0.014, lToe: 0.014 };
 export const smash = trackClip(2.9, smashTracks, smashSmooth);
 
+/**
+ * Choàng đầu (cầu cao về góc trái của người thuận tay phải): cùng bộ chân kéo của cú smash, nhưng thân ngả sang trái, khuỷu tay cao,
+ * vợt vòng sau đầu rồi chạm cầu phía trên vai trái; chân trái tiếp đất rộng ra ngoài để bật về giữa.
+ * Dùng: cú kind "over" có own: { clip: aroundHead, hit: 1.5 }. Cầu chạm vợt lệch khoảng 0,45 m về bên trái chỗ đứng.
+ */
+const cut = (track, from, to, keys) => [...track.filter(([t]) => t < from), ...keys, ...track.filter(([t]) => t > to)];
+const LAND = plant(-0.32, 0, 0.1, 0.55); // chân trái tiếp đất
+export const aroundHead = trackClip(2.9, {
+  ...smashTracks,
+  tilt: cut(smashTracks.tilt, 1.1, 1.9, [[1.2, [-0.12, -0.27]], [1.32, [-0.27, -0.27]], [1.42, [-0.4, -0.14]], [1.5, [-0.45, 0.04]], [1.62, [-0.34, 0.26]], [1.8, [-0.12, 0.42]]]),
+  look: cut(smashTracks.look, 0.6, 1.7, [[0.7, [-0.15, 0.7]], [1.25, [-0.25, 0.75]], [1.5, [-0.2, 0.5]], [1.66, [-0.05, 0.05]]]),
+  rHand: cut(smashTracks.rHand, 1.25, 1.75, [[1.29, [0.06, 0.26, -0.28]], [1.36, [0.05, 0.3, -0.28]], [1.42, [-0.02, 0.41, -0.15]], [1.46, [-0.1, 0.48, -0.01]], [1.5, [-0.17, 0.5, 0.11]], [1.55, [-0.19, 0.38, 0.32]], [1.63, [-0.14, 0.08, 0.48]], [1.72, [-0.2, -0.14, 0.43]]]),
+  rElbow: cut(smashTracks.rElbow, 1.2, 1.6, [[1.28, [0.8, 0.5, -0.4]], [1.36, [0.8, 0.8, 0]], [1.43, [0.8, 0.7, 0.4]], [1.5, [0.8, 0.6, 0.3]]]),
+  racket: cut(smashTracks.racket, 1.25, 1.6, [[1.29, [-0.05, -0.55, -0.83]], [1.36, [-0.28, -0.5, -0.82]], [1.42, [-0.62, -0.08, -0.78]], [1.455, [-0.76, 0.36, -0.54]], [1.48, [-0.68, 0.66, -0.3]], [1.5, [-0.52, 0.83, 0.18]], [1.52, [-0.38, 0.6, 0.7]], [1.55, [-0.16, 0.05, 0.98]]]),
+  lHand: cut(smashTracks.lHand, 1.3, 1.6, [[1.33, [-0.12, 0.2, 0.42]], [1.43, [-0.22, -0.04, 0.4]], [1.52, [-0.3, -0.18, 0.3]]]),
+  lToe: cut(smashTracks.lToe, 1.45, 2.05, [[1.5, toe(-0.24, 0.66, -0.2, 0.05, 1)], [1.58, [LAND[0], 0.24, LAND[2] - 0.03, 0.1, 0.85]], [1.64, [LAND[0], 0.1, LAND[2], 0.1, 0.76]], [1.7, LAND], [1.98, LAND]]),
+}, smashSmooth);
+
 /** Lỗi thường gặp, cùng bộ rig: chỉ dùng tay, thân không xoay, không bật, chạm cầu ngang đầu. */
-export const weak = trackClip(2.9, {
+const weakTracks = {
   ...smashTracks,
   pelvis: [[0, [0, 0.79, 0]], [0.9, [0, 0.8, 0]], [1.5, [0, 0.82, 0.01]], [2, [0, 0.8, 0.02]], [2.9, [0, 0.79, 0]]],
   hips: [[0, 0.05], [2.9, 0.05]], chest: [[0, 0.05], [1.2, 0.15], [1.55, 0], [2.9, 0.05]],
@@ -85,7 +103,20 @@ export const weak = trackClip(2.9, {
   face: [[0, [-1, 0, 0.2]], [0.8, [-0.4, 0, 1]], [1.5, [0, 0.1, 1]], [1.7, [0, -0.3, 1]], [2.9, [-1, 0, 0.2]]],
   lHand: [[0, [-0.14, -0.16, 0.36]], [2.9, [-0.14, -0.16, 0.36]]],
   rToe: [[0, plant(0.24, 0.02, 0.3)], [2.9, plant(0.24, 0.02, 0.3)]], lToe: [[0, plant(-0.24, 0.06, -0.2)], [2.9, plant(-0.24, 0.06, -0.2)]],
-}, { default: 0.04 });
+};
+export const weak = trackClip(2.9, weakTracks, { default: 0.04 });
+
+/** Lỗi: cầu đã trôi ra sau đầu mà vẫn đập. Người ngả ra sau, tay với ngược, chạm cầu phía sau đầu. */
+export const late = trackClip(2.9, {
+  ...weakTracks,
+  chest: [[0, 0.05], [0.9, 0.35], [1.35, 0.5], [1.55, 0.3], [2.1, 0.05], [2.9, 0.05]],
+  tilt: [[0, [0, 0.12]], [0.9, [0, -0.12]], [1.35, [0, -0.36]], [1.55, [0, -0.38]], [1.9, [0, -0.1]], [2.3, [0, 0.12]], [2.9, [0, 0.12]]],
+  look: [[0, [0, 0.1]], [0.9, [0, 0.6]], [1.5, [0, 0.8]], [2, [0, 0.1]], [2.9, [0, 0.1]]],
+  rHand: [[0, [0.02, -0.2, 0.36]], [0.8, [0.2, 0.1, 0.1]], [1.3, [0.2, 0.3, -0.26]], [1.5, [0.14, 0.42, -0.24]], [1.72, [0.1, 0.36, 0.2]], [2.2, [0.02, -0.2, 0.36]], [2.9, [0.02, -0.2, 0.36]]],
+  rElbow: [[0, [0.6, -1, -0.2]], [1.0, [0.9, -0.2, -0.3]], [1.5, [0.9, 0.2, -0.3]], [1.8, [0.8, -0.4, 0.1]], [2.2, [0.6, -1, -0.2]], [2.9, [0.6, -1, -0.2]]],
+  racket: [[0, [-0.3, 0.8, 0.45]], [0.8, [0.1, 0.95, 0.1]], [1.3, [0.12, 0.5, -0.85]], [1.5, [0.02, 0.86, -0.5]], [1.72, [0, 0.8, 0.6]], [2.2, [-0.3, 0.8, 0.45]], [2.9, [-0.3, 0.8, 0.45]]],
+  lHand: [[0, [-0.14, -0.16, 0.36]], [1.4, [-0.3, 0.12, 0.3]], [2.2, [-0.14, -0.16, 0.36]], [2.9, [-0.14, -0.16, 0.36]]],
+}, { default: 0.035 });
 
 /** Lao cứu cầu: bước dài chân phải, chân trái duỗi sau, tay trái vung sau giữ thăng bằng. */
 export const lunge = keyframeClip([
@@ -107,3 +138,30 @@ export const defend = keyframeClip([
     rFoot: [0.98, 0.07, 0.2, 0.9, 0], lFoot: [-0.36, 0.09, -0.02, 0.1, 0.4] },
   { t: 3, look: [0.5, -0.7] },
 ]);
+
+/** Vung nhử: cả bộ vung của cú trên đầu nhưng chân không rời sàn và không chạm cầu. Chạm "hụt" ở giây 1. Dùng: miss có own: { clip: feint, hit: 1, ground: true }. */
+const early = (keys, by = 0.5) => { const cut = keys.filter(([t]) => t > by), first = keys.findLast(([t]) => t <= by); return [[0, first[1]], ...cut.map(([t, v]) => [+(t - by).toFixed(4), v])]; };
+export const feint = trackClip(2.4, {
+  ...Object.fromEntries(["hips", "chest", "tilt", "raise", "look", "rHand", "rElbow", "racket", "face", "lHand", "lElbow"].map((k) => [k, early(smashTracks[k])])),
+  drop: [[0, 0], [0.55, 0.1], [0.95, 0], [1.2, 0.12], [1.7, 0], [2.4, 0]], lunge: [[0, 0], [0.7, 0.1], [1.05, 0.4], [1.3, 0.4], [1.75, 0], [2.4, 0]],
+}, { default: 0.022, racket: 0.009, rHand: 0.013, face: 0.013 });
+
+/** Bực quá đập vợt xuống sàn, tay vẫn cầm vợt: giơ cao, gập người quật xuống, khung vợt chạm sàn ở giây 1, nảy lên, rồi đứng thở. */
+const R = smash.params(0), slamKeys = (rest, up, mid, hit, hop, stay) => [[0, rest], [0.35, rest], [0.68, up], [0.8, up], [0.91, mid], [1, hit], [1.13, hop], [1.32, stay], [1.75, stay], [2.45, rest], [2.8, rest]];
+export const slam = trackClip(2.8, {
+  drop: slamKeys(0, -0.02, 0.12, 0.32, 0.22, 0.2), lunge: slamKeys(0, 0.15, 0.4, 0.55, 0.55, 0.5), hips: slamKeys(R.hips, 0.25, 0, -0.1, -0.1, -0.05), chest: slamKeys(R.chest, 0.45, 0.05, -0.2, -0.15, -0.05),
+  tilt: slamKeys(R.tilt, [0, -0.16], [0, 0.35], [0, 0.85], [0, 0.72], [0, 0.6]), raise: slamKeys(0, 0.2, 0.1, 0, 0, 0), look: slamKeys(R.look, [0, 0.1], [0, -0.3], [0, -0.75], [0, -0.7], [0, -0.55]),
+  rHand: slamKeys(R.rHand, [0.1, 0.42, -0.12], [0.08, 0.3, 0.38], [0.06, -0.4, 0.34], [0.07, -0.3, 0.38], [0.06, -0.4, 0.28]), rElbow: slamKeys(R.rElbow, [0.9, 0.1, 0.3], [0.9, 0, 0.3], [0.9, -0.2, -0.3], [0.9, -0.3, -0.3], [0.8, -0.4, -0.5]),
+  racket: slamKeys(R.racket, [0.12, 0.45, -0.88], [0.02, 0.75, 0.66], [0, -0.65, 0.76], [0.12, -0.2, 0.97], [0.1, -0.55, 0.83]), face: slamKeys(R.face, [-1, 0, 0.1], [-1, 0, 0], [-1, 0, 0], [-1, 0.1, 0], [-1, 0, 0]),
+  lHand: slamKeys(R.lHand, [-0.22, 0.3, 0.25], [-0.32, 0, 0.2], [-0.36, -0.22, -0.2], [-0.34, -0.24, -0.1], [-0.2, -0.42, 0.12]), lElbow: slamKeys(R.lElbow, [-0.7, -0.6, 0], [-0.7, -0.6, 0], [-0.6, -0.5, 0.2], [-0.6, -0.5, 0.2], [-0.6, -0.5, -0.4]),
+}, { default: 0.03, racket: 0.014, rHand: 0.016, face: 0.02 });
+
+/** Lao người cứu cầu: đổ người sát sàn, tay phải vươn hết cỡ, múc cầu lên ở giây 1, rồi chống dậy. Dùng: cú có own: { clip: dive, hit: 1, ground: true }. */
+const diveKeys = (rest, go, hit, after, stay) => [[0, rest], [0.45, rest], [0.8, go], [1, hit], [1.14, after], [1.45, stay], [2.1, rest], [2.6, rest]];
+export const dive = trackClip(2.6, {
+  drop: diveKeys(0, 0.22, 0.48, 0.5, 0.4), lunge: diveKeys(0, 0.7, 1.25, 1.25, 1.2), hips: diveKeys(R.hips, -0.15, -0.4, -0.4, -0.3), chest: diveKeys(R.chest, -0.3, -0.75, -0.6, -0.4),
+  tilt: diveKeys(R.tilt, [0.05, 0.9], [0.08, 2.6], [0.08, 2.3], [0.04, 1.1]), raise: diveKeys(0, 0, 0, 0, 0), look: diveKeys(R.look, [0.05, 0], [0.05, 0.15], [0, 0.4], [0, 0.35]),
+  rHand: diveKeys(R.rHand, [0.14, -0.2, 0.46], [0.1, -0.06, 0.56], [0.06, 0.16, 0.52], [0.05, -0.1, 0.45]), rElbow: diveKeys(R.rElbow, [0.6, -1, 0], [0.6, -1, 0], [0.7, -0.8, 0], [0.6, -1, 0]),
+  racket: diveKeys(R.racket, [0.2, -0.3, 0.95], [0.12, -0.04, 1], [0.05, 0.6, 0.8], [0, 0.3, 0.95]), face: diveKeys(R.face, [0, 0.8, 0.5], [0, 0.85, 0.5], [0, 0.8, -0.5], [0, 1, 0]),
+  lHand: diveKeys(R.lHand, [-0.35, 0, -0.3], [-0.42, 0.12, -0.32], [-0.4, 0, -0.2], [-0.3, -0.35, 0.2]), lElbow: diveKeys(R.lElbow, [-0.6, -0.4, 0.2], [-0.6, -0.4, 0.2], [-0.6, -0.4, 0.2], [-0.8, -0.3, 0]),
+}, { default: 0.03, racket: 0.018, rHand: 0.02 });

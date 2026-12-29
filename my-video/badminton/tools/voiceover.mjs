@@ -29,7 +29,7 @@ if (missing.length && !voice && !edge) die(`Thiếu giọng trong ${dir}/:\n${mi
 if (missing.length && edge) {
   for (const l of missing) {
     const target = path.join(dir, `${l.id}.mp3`), temp = `${target}.part`;
-    const args = ["-m", "edge_tts", "--voice", edge, `--rate=${opt("--rate", "+0%")}`, `--pitch=${opt("--pitch", "+0Hz")}`, "--text", l.text, "--write-media", temp];
+    const args = ["-m", "edge_tts", "--voice", l.voice?.name || edge, `--rate=${l.voice?.rate || opt("--rate", "+0%")}`, `--pitch=${l.voice?.pitch || opt("--pitch", "+0Hz")}`, "--text", l.text, "--write-media", temp];
     let done = false, note = "";
     for (let k = 0; k < 3 && !done; k++) { // dịch vụ thỉnh thoảng ngắt kết nối
       if (k) await new Promise((r) => setTimeout(r, 4000 * k));

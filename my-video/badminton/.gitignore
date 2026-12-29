@@ -1,3 +1,4 @@
 .venv/
 videos/*/video.mp4
 videos/*/source/
+videos/zz-*/

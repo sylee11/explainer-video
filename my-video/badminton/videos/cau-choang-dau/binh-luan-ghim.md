@@ -1,0 +1,1 @@
+Phông trả lại không phải lúc nào cũng sai nha. Nếu tới cầu quá trễ, phông thật cao và thật sâu để kịp về giữa sân vẫn là lựa chọn an toàn. Còn tới kịp thì thử 1 trong 3 cách trên. (Video minh hoạ cho người thuận tay phải.)

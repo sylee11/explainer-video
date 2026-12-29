@@ -1,12 +1,17 @@
 # Cách viết `film.js`
 
+Mẫu `film.js` hoàn chỉnh nằm ở `my-video/badminton/mau/film/<tên>.js` (dưới đây viết tắt `mau/film/`); `studio new <tên> --from <tên mẫu>` chép ra được. Thư mục `videos/` hay được dọn sau khi đăng, nên đừng trỏ mẫu vào đó.
+
+Cảnh có một trong các thứ sau thì đọc thêm [film-mo-rong.md](film-mo-rong.md): lời thoại hoặc diễn xuất (`look`, `aim`, `relax`, `rage`), nét mặt và cử chỉ, hai giọng, vung nhử, đập vợt, "BỐP!", chạm lưới hay chạm người, chụp và chặn ở lưới, cú nhún, mô phỏng trận đấu.
+
 ```js
 import { pace } from "../../lib/film-kit.js";
 const rallies = [ /* pha cầu */ ];
 const cuts = [ /* cảnh */ ];
 export default { title: "...", stepWord: "CHIẾN THUẬT", rallies, cuts, cover: { ... } };
 ```
-`stepWord` là chữ cạnh thanh tiến độ ("CHIẾN THUẬT", "LỖI", "BƯỚC"...).
+`stepWord` là chữ cạnh thanh tiến độ ("CHIẾN THUẬT", "LỖI", "BƯỚC"...). `meterWord` đổi chữ "BỰC" của thanh `rage`.
+`theme`: màu sân và phòng, `"xanh-ngoc"` (mặc định), `"san-go"`, `"tim-chieu"`, `"xanh-la"`, hoặc `{ base: "san-go", court: "#..." }`; tên màu xem `COLORS` trong `lib/court.js`. Tường phải sáng vì chữ tiêu đề màu mực.
 
 ## Toạ độ
 Mét. `x` sang phải nhìn từ sau lưng mình; `z > 0` là sân mình (`near`, cam), `z < 0` là sân đối thủ (`far`, xanh); lưới ở `z = 0`. Sân đơn: |x| < 2.59, |z| < 6.7. Hai người đều thuận tay phải.
@@ -27,6 +32,7 @@ Mét. `x` sang phải nhìn từ sau lưng mình; `z > 0` là sân mình (`near`
 - Hai bên đánh luân phiên. `name` chỉ đặt cho cú mở (chấm trắng) và cú kết (vệt cam); cú kết có `key: true` để quay chậm. Có thể chỉ đặt tên cú kết.
 - `at` là chỗ người đứng đánh, không phải chỗ cầu chạm vợt.
 - `kind`: `over` = trên đầu (phông, đập, chém, bỏ nhỏ từ cuối sân, có bật nhảy); `net` = trước lưới, tầm cao; `lift` = múc từ dưới. `net`/`lift` cần `side`: 1 thuận tay, -1 trái tay.
+- Lỗi đập cầu, chân không rời sàn: `arm` = đứng yên đập bằng mỗi cánh tay, `late` = ngả người với ra sau đầu; cả hai cần `apex` 2.7-2.9. Nhìn ngang mới thấy rõ: `[[-6.6, 2.2, 5.9], [0, 2.38, 3.75], 50]`.
 - `apex` = độ cao đỉnh đường cầu (mét). Bỏ `apex` = cú đập thẳng, dùng `sag: 0.1, drag: 2.2`. `drag` lớn thì cầu ra nhanh rồi chậm dần; `bend` (0-1) dời đỉnh đường cầu về phía rơi.
 - Đối thủ ăn điểm: để `far` có `key: true`, `land` ở `z > 0`, `miss.who: "near"`.
 
@@ -47,11 +53,16 @@ Con số hay dùng: phông `apex` 3.9-4.0 bay 1.4 giây; đánh thẳng/chéo s�
 | `quiet` | cận cảnh, không vẽ đường cầu |
 | `join` | nối liền cảnh trước, không vệt chuyển cảnh |
 | `point` | hiện "+1" khi không có `step` |
-| `pointText` | chữ thay "+1", ví dụ `"-1"` |
+| `pointText` | chữ thay "+1", ví dụ `"-1"`; `""` = không hiện. Cảnh `quiet` có cầu rơi mà báo "điểm rơi ngoài vùng an toàn" thì thêm `pointText: ""` |
 | `gapText` | chữ thay "Khoảng trống" |
 | `labels` | `{ side, first: [dx, dy, u], gap: [dx, dy], last: [dx, dy] }`, pixel khổ dọc; `side: -1` đưa "+1" sang trái |
+| `score` | bảng điểm dưới tiêu đề: `[[từ giây, điểm mình, điểm họ], ...]`; tên hai bên đổi bằng `scoreNames: ["MÌNH", "HỌ"]` ở cấp video. Bảng cao khoảng 96 px, nên hạ cảnh xuống (nâng `y` điểm nhìn) |
 | `tint` | dòng hai màu cam khi không có `step` |
 | `list`, `ask` | danh sách và câu hỏi ở cảnh kết |
+| `week` | lịch bảy ngày dưới tiêu đề: `{ text: "Ví dụ một tuần:", days: [[giây hiện, "danh" hoặc "nghi"], ... bảy mục] }`. Máy lùi xa (`z` khoảng 14,5, `y` điểm nhìn 2.3) để cầu không chui sau lịch |
+| `mark` | chữ thay số thứ tự trong `list`, ví dụ `"!"` |
+| `pain` | dấu đau đỏ nhấp nháy ở vai phải: `[[từ, đến, "near"]]`; đi kèm `aim: [[từ, đến, "near", "near"]]` để ôm vai. Mẫu: `mau/film/dap-cau-dau-vai.js` |
+| `card` | thẻ minh hoạ dưới tiêu đề: `[[từ, đến, "bua", 380, 682]]` = vợt nặng đầu giống cây búa, `"can"` = vợt nằm cân trên ngón tay; hai số cuối là tâm thẻ (khổ dọc) |
 
 ### Cảnh có lời dài
 `import { beat, longer } from "../../lib/film-kit.js";`
@@ -59,7 +70,7 @@ Con số hay dùng: phông `apex` 3.9-4.0 bay 1.4 giây; đánh thẳng/chéo s�
 - `beat` cần pha dài hơn thì giữ hình ở cuối. Giữ quá khoảng 1,2 giây là thấy đứng, khi đó dùng `longer(pha)`: thêm một lượt phông qua lại (2,8 giây) phía trước, hình vẫn chạy.
 - Khai báo `const base = [...]` rồi `const rallies = [...base, longer(base[0]), ...]`, cảnh trỏ tới số thứ tự mới. Pha gốc phải mở bằng cú `over` của đối thủ ở giây -0.35.
 - Thứ tự làm: ước lượng số giây, chạy `studio voice`, rồi sửa số giây theo độ dài giọng đo được.
-- Mẫu đầy đủ: `my-video/badminton/videos/4-cach-len-trinh-v2/film.js`.
+- Mẫu đầy đủ: `mau/film/4-cach-len-trinh-v2.js`.
 
 ### Nhãn chỉ loé lên
 Nhãn cú mở tắt trước cú kết 0,95 giây. Hai cú cách nhau dưới 1,6 giây thì nhãn chỉ loé: bỏ `name` của cú mở, giãn hai cú ra, hoặc quay chậm bằng `clock`. Nhãn cú kết hiện trước khi cầu rơi nên gọi tên cú đánh ("Bị đập"), không gọi tên kết quả ("Đỡ hụt").
@@ -88,20 +99,24 @@ Thêm `near2` (đồng đội, băng vàng) và `far2` (đối thủ thứ hai) 
 | `low: { near: [[0, 0.13], [7, 0.13]] }` | pha cầu | hạ thấp trọng tâm bao nhiêu mét, theo giờ pha cầu |
 | `miss: [{...}, {...}]` | pha cầu | nhiều người cùng với hụt |
 | `crash: true` | pha cầu | cố ý để hai đồng đội lao sát nhau (mặc định `check` báo lỗi khi gần hơn 0.95 m) |
-| `roles: [[từ, đến, "near2", "Bạn lùi", dx, dy]]` | cảnh | nhãn trên đầu, chạy theo người; giờ tính theo cảnh; tối đa hai chữ |
+| `roles: [[từ, đến, "near2", "Bạn lùi", dx, dy]]` | cảnh | nhãn trên đầu, chạy theo người; giờ tính theo cảnh; tối đa bốn chữ |
 | `link: [[từ, đến, "Ngang hàng", "bad", [dx, dy]]]` | cảnh | vạch nối hai người mình trên mặt sân và chữ; `"bad"` = màu cam, báo sai |
 | `labels.point: [dx, dy]` | cảnh | dời "+1"; `side: 0` = ngay trên điểm rơi |
 
 - Người vắng mặt: cảnh `ghost: [[từ, đến, [x, z], "Đã tắt máy", [dx, dy]]]` = vòng đứt nét và nhãn trên sân; `dy` dương đặt nhãn dưới vòng (`[0, 106]`).
 - Cố ý đánh ra ngoài: pha cầu `out: true`, `land` nằm ngoài vạch, cảnh `pointText: "NGOÀI!"`.
-- `plain: true` = có `step` nhưng không vẽ vùng vàng và nhãn tự động; dùng khi `roles` là lời thoại (video hài). Mẫu: `videos/5-kieu-nguoi-vang-lai/film.js`, có hàm `sync` để khớp hình với từng chữ trong lời đọc (đo bằng `silencedetect`).
-- Diễn xuất (video hài, mẫu `videos/5-kieu-nguoi-vang-lai-v2/film.js`), giây tính theo cảnh, `ai` = `near`, `near2`, `far`, `far2`:
-  - `look: [[từ, đến, ai, nhìn ai hoặc "cam"]]` quay đầu; `"cam"` = nhìn thẳng người xem.
-  - `aim: [[từ, đến, ai, chỉ vào ai]]` giơ tay trái chỉ; đi kèm `look`.
-  - `fume: [[từ, đến, ai, cỡ]]` dấu tức giận cạnh đầu.
-  - `rage: [từ %, đến %, giây bắt đầu tăng]` thay thanh tiến độ bằng thanh "BỰC", tăng dần qua từng ý.
-  - Người ngồi chờ ngoài biên: khai `bench: [{ id: "wait1", at: [-3.75, 2.15] }, ...]` và `benchEmpty: [[x, z]]` (ghế trống) ở cấp video, bật bằng `bench: true` ở cảnh. `id` dùng được trong `roles`, `look`, `fume`. Nhãn `ghost` bắt đầu bằng `~` sẽ bị gạch bỏ.
-  - `cover` nhận `look`, `aim`, `fume`, `roles`. Mặt chỉ thấy rõ khi góc máy gần (z khoảng 11-12), nên chuyển máy lại gần lúc phản ứng.
+- So sánh hai đường cầu (nhanh/chậm, vồng/thẳng): quay chéo từ bên hông, `[[-7.6, 4.2, 10.4], [0.45, 2.1, 0.45], 52]`; nhìn từ sau lưng thì hai đường trông như nhau.
+- Muốn thấy cầu chạm bên nào của lưới: đặt máy đúng mặt phẳng lưới (z = 0), `[[-4.2, 2.15, 0], [0.2, 2.2, 0], 50]`; lưới thành một vạch đứng.
+- `cover` nhận `quiet: true`: bỏ vệt cầu, dùng khi thanh cam trông như cây gậy.
+- Góc ngang sân: cầu rơi sâu quá z khoảng 2,5 m dễ ra ngoài vùng an toàn; chọn điểm rơi lệch về biên xa máy.
+- Tua ngược: `clock` có giá trị giảm dần, `[[0, 1.9], [1.25, 0.75]]`; không phát tiếng cú đánh.
+- Ôm vai: `aim: [[từ, đến, "near", "near"]]` (chỉ vào chính mình).
+- Chạy nhẹ, chạy lùi: khai `near` đi tới đi lui theo z, kèm `relax` mức 0.55. Chạy tại chỗ: z dao động ±0,2 m mỗi nhịp 0,4 giây, `pace: 0.2`, máy nhìn ngang (hàm `spot` trong `mau/film/khoi-dong-truoc-tran.js`); nhích dưới 7 cm thì chân không nhấc.
+- `rec: "Chữ bất kỳ"` đánh dấu cảnh xem lại; `check` không báo khi nhãn đè góc khung; đừng dùng chung với `list`, hai thứ đè nhau.
+- Máy trước mặt hai người mình: cầu bay tới sẽ phóng to và đè tiêu đề, nên vào cảnh khoảng 0,25 giây trước lúc cầu rơi.
+- Vung trễ: `miss` kiểu `over`, `t` trùng lúc cầu rơi hoặc sau tối đa 0,02 giây, cầu rơi lệch khoảng 0,65 m về phía tay cầm vợt.
+- `plain` vẫn hiện "+1" khi cầu rơi; không muốn thì `pointText: ""` hoặc cắt cảnh trước lúc cầu rơi.
+- `plain: true` = có `step` nhưng không vẽ vùng vàng và nhãn tự động; dùng khi `roles` là lời thoại (video hài). Mẫu: `mau/film/5-kieu-nguoi-vang-lai.js`, có hàm `sync` để khớp hình với từng chữ trong lời đọc (đo bằng `silencedetect`).
 - Đội hình phải nhìn thấy trên mặt sân: dùng góc máy cao (`BACK`, `HIGH`, `DEEP`, `SIDE` trong file mẫu), không dùng góc thấp.
 - Hai đối thủ cách nhau ít nhất 1.5 m theo `x`, không thì chồng lên nhau trên hình. Người trước và người sau của mình cũng lệch `x` khoảng 1 m.
 - Người cần đổi chỗ trước-sau: một người đi đường `x` âm, một người đi đường `x` dương để không xuyên qua nhau; cho 1.1-1.9 giây.
@@ -125,13 +140,3 @@ cover: { rally: 3, at: 3.68, title: ["4 CHIÊU", "ĂN ĐIỂM"], badge: ["ĐÁNH
 | Cầu ngoài khung, "cầu bay ngang tiêu đề" | Giảm `apex` (thấp nhất khoảng 3.1 với cú sâu) hoặc nâng `y` điểm nhìn của `wide` thêm 0.1-0.3 để cầu nằm dưới tiêu đề |
 | DÀI (lời đọc) | Rút lời |
 | "+1" đè lên người (chỉ thấy bằng mắt) | Đổi `labels.side` |
-
-## Mô phỏng trận đấu thật
-
-Mẫu: `videos/mo-phong-54-cu/` (54 cú, đúng nhịp thật). Pha cầu dài sinh bằng `source/make-match.mjs` từ số đo video gốc, đừng gõ tay.
-
-- Spec: `lefty: ["near"]` = người thuận tay trái. `pace: 0.215` = chạy nhanh như thi đấu (chân mềm hơn, giới hạn giật 4.5 thay vì 2.2). `top` (mét) = cao độ điểm điều khiển đường cầu, thay cho `apex`/`sag`. `low` = hạ trọng tâm khi chạy nhanh.
-- Cảnh: `match: true` (kèm `quiet: true`) = vệt cầu theo màu người đánh, vòng màu dưới chân, số cú; `count: false` tắt số cú; `track: 0.42` = máy lia ngang theo hai người; `roles` dùng được cả đánh đơn.
-- Đường cầu phải hợp vật lý: vận tốc rơi giới hạn khoảng 6,8 m/s, nên cầu bay 2 giây phải lên cao khoảng 7 m. Cầu ra khỏi khung hình gốc thì tính theo thời gian bay, đừng đoán.
-- Hai cú `over` của cùng một người phải cách nhau từ 1 giây; gần hơn thì dùng `net` hoặc `lift`.
-- Đối chiếu ảnh gốc và ảnh mô phỏng ở cùng giây trước khi giao. Không dùng tên tuyển thủ, logo tài trợ, hình hay tiếng của video gốc.

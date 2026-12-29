@@ -25,7 +25,7 @@ export const BODY = Object.freeze(rig.bones);
 export const JOINTS = rig.joints;
 
 /** Khớp giữa của chuỗi hai xương; `pole` là hướng khuỷu/gối muốn gập về. */
-function twoBone(root, target, a, b, pole) {
+export function twoBone(root, target, a, b, pole) {
   let d = V.sub(target, root);
   const len = Math.min(V.len(d), (a + b) * 0.999);
   d = V.norm(d);

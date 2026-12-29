@@ -13,13 +13,14 @@
 import * as THREE from "/node_modules/three/build/three.module.js";
 import { ExplainerStage } from "/core/runtime/stage.js";
 import { clamp, lerp, smoothstep, Easing, TAU } from "/core/runtime/motion.js";
-import { V, pchip, solvePose, ankle } from "/my-video/badminton/lib/motion-clip.js";
+import { V, BODY, pchip, solvePose, ankle, twoBone } from "/my-video/badminton/lib/motion-clip.js";
 import { createRally, sweetSpot } from "/my-video/badminton/lib/rally.js";
 import { layout } from "/my-video/badminton/lib/film-kit.js";
 import { STICKMAN, BODIES, ROLES, MARKS } from "/my-video/badminton/lib/stickman-style.js";
 import { createAthlete, createLook, createTrail } from "/my-video/badminton/lib/athlete.js";
+import { faceAt } from "/my-video/badminton/lib/face.js";
 import { boneError, segments } from "/my-video/badminton/lib/audit.js";
-import { createCourt, createShuttle, COLORS as C } from "/my-video/badminton/lib/court.js";
+import { createCourt, createShuttle, applyTheme, COLORS as C } from "/my-video/badminton/lib/court.js";
 
 // Máy dựng phim pha cầu hai người: rally.html?video=<tên>. Nội dung từng phim nằm ở videos/<tên>/film.js.
 // clock: [giây trong cảnh, giây trong pha cầu], nội suy mượt. cam: [giây, vị trí, điểm nhìn, fov], follow = bám theo người đánh.
@@ -28,6 +29,7 @@ const SAFE = { right: 940, bottom: 1500 };
 const params = new URLSearchParams(location.search), slug = params.get("video") || "";
 if (!/^[a-z0-9-]+$/.test(slug)) throw new Error("Thiếu ?video=<tên thư mục trong videos/>");
 const film = (await import(`/my-video/badminton/videos/${slug}/film.js`)).default;
+applyTheme(params.get("theme") || film.theme);
 // Ảnh bìa: ?cut=cover, chụp vùng 3:4 ở giữa khung dọc (y 240-1680).
 const COVER = [{ id: "cover", length: 1, ...film.cover, title: film.cover.title.join("|"), cover: film.cover.title, clock: [[0, film.cover.at], [1, film.cover.at + 0.001]], cam: [[0, ...film.cover.cam], [1, ...film.cover.cam]] }];
 const SHOTS = layout(params.get("cut") === "cover" ? COVER : film.cuts), STEPS = Math.max(0, ...film.cuts.map((q) => q.step || 0));
@@ -37,12 +39,14 @@ const MATE = { trim: "#FFC21A", racket: "#FFD23F" };
 const KIT = { shirt: "#FFFFFF", shorts: "#FFFFFF", skin: "#FFFFFF", hair: "#14213D", shoe: "#FFFFFF", sock: "#FFFFFF", no: "" };
 // ─────────────────────────────────────────────────────────────────────────
 
-const RALLIES = film.rallies.map(createRally);
+const RALLIES = film.rallies.map(createRally), FACED = film.cuts.some((q) => q.face);
 const mapClock = (keys, u) => pchip(keys.map((k) => k[0]), keys.map((k) => k[1]), u, true);
 const sounds = SHOTS.flatMap((s) => {
   const r = RALLIES[s.rally], when = (c) => { let i = 0; const n = (s.end - s.start) * 100; while (i < n && mapClock(s.clock, i / 100) < c) i++; return i < n && mapClock(s.clock, 0) < c ? s.start + i / 100 : null; };
   const list = r.hits.map((h) => [when(h.t), h.key ? "stamp" : h.kind === "over" ? "click" : "tick", (h.key ? 1 : h.who.startsWith("near") ? 0.6 : 0.35) * (s.list ? 0.4 : 1)]);
   if (!s.list) { const t = when(r.spec.shots.at(-1).t); if (t !== null) list.push([t, "sub_drop", 0.5], [t + 0.05, "chime", 0.7]); }
+  if (s.bars) return [[s.start, "glitch", 1]];
+  for (const [t] of s.bang || []) list.push([s.start + t, "stamp", 1], [s.start + t + 0.03, "stamp", 0.8], [s.start + t, "sub_drop", 0.9]);
   return list.filter(([t]) => t !== null);
 });
 const st = new ExplainerStage({
@@ -65,7 +69,7 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0xd8c8a8, 1.5));
 const sun = new THREE.DirectionalLight(0xfff3dd, 2.1);
 sun.position.set(5, 9, 0.5); sun.target.position.set(0, 0, 0); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = 0.02;
 Object.assign(sun.shadow.camera, { left: -7.5, right: 7.5, top: 7, bottom: -7, near: 1, far: 26 });
-const court = createCourt(look);
+const shaky = film.rallies.some((r) => r.netShake), court = createCourt(look, { shaky });
 scene.add(sun, sun.target, court);
 const player = createAthlete(look, { ...KIT, ...PLAYER }), rival = createAthlete(look, { ...KIT, ...RIVAL }), shuttle = createShuttle(look), trail = createTrail(C.hot);
 const doubles = RALLIES.some((r) => r.near2) && { near2: createAthlete(look, { ...KIT, ...MATE }), far2: createAthlete(look, { ...KIT, ...RIVAL }) };
@@ -136,6 +140,31 @@ function act(shot, u, cast, eye) {
     const goal = V.norm(V.sub(V.add(spotted(q[3]), [0, -0.25, 0]), p.ls)), bend = (a, b) => { const v = V.sub(b, a); return [V.len(v), V.norm(v)]; }, [m, a] = bend(p.ls, p.le), [n, b] = bend(p.le, p.lw), jab = 0.06 * Math.sin(u * 16) * k;
     p.le = V.add(p.ls, V.mul(V.norm(V.lerp(a, V.add(goal, [0, jab - 0.12, 0]), k)), m)); p.lw = V.add(p.le, V.mul(V.norm(V.lerp(b, V.add(goal, [0, jab + 0.08, 0]), k)), n)); }
 }
+/**
+ * Cử chỉ khi nói chuyện: shot.pose = [[từ, đến, ai, tên]], giây theo cảnh, nên đi kèm relax.
+ * "gai-dau" gãi đầu, "xua-tay" xua tay trước ngực, "nhun-vai" ngửa hai tay, "vuot-cam" chống cằm, "chong-nanh" chống nạnh. Tay phải luôn cầm vợt.
+ */
+function gesture(shot, u, cast) {
+  for (const [from, to, who, name] of shot.pose || []) { const p = cast[who], k = from <= 0 ? 1 - smoothstep(to - 0.2, to, u) : strength([from, to], u); if (!p || k <= 0) continue;
+    const R = V.norm(V.sub(p.rs, p.ls)), U = [0, 1, 0], F = V.norm([U[1] * R[2] - U[2] * R[1], U[2] * R[0] - U[0] * R[2], U[0] * R[1] - U[1] * R[0]]), at = (o, r, h, f) => V.add(o, V.add(V.mul(R, r), V.add(V.mul(U, h), V.mul(F, f))));
+    const arm = (s, goal, hint) => { const S = p[s + "s"], wrist = V.lerp(p[s + "w"], goal, k), mid = V.lerp(S, p[s + "w"], 0.5), pole = V.lerp(V.norm(V.sub(p[s + "e"], mid)), at([0, 0, 0], ...hint), k); [p[s + "e"], p[s + "w"]] = twoBone(S, wrist, BODY.upperArm, BODY.foreArm, pole); };
+    if (name === "gai-dau") arm("l", at(p.head, -0.17 + 0.012 * Math.sin(u * 26), 0.1 + 0.03 * Math.sin(u * 26), -0.01), [-1, 0.25, 0.1]);
+    else if (name === "xua-tay") arm("l", at(p.ls, 0.02 + 0.17 * Math.sin(u * 15), -0.06, 0.36), [-0.8, -1, 0]);
+    else if (name === "vuot-cam") arm("l", at(p.head, -0.02 + 0.01 * Math.sin(u * 7), -0.19, 0.12), [-0.5, -1, 0.1]);
+    else if (name === "chong-nanh") arm("l", at(p.lh, -0.07, 0.1, 0.03), [-1, 0, -0.35]);
+    else if (name === "nhun-vai") { const lift = 0.03 * Math.sin(u * 9); arm("l", at(p.ls, -0.3, -0.16 + lift, 0.24), [-0.4, -1, -0.2]); arm("r", at(p.rs, 0.3, -0.16 + lift, 0.24), [0.4, -1, -0.2]); }
+    else throw new Error(`Chưa có cử chỉ "${name}"`); }
+  for (const [a, b, who] of shot.talk || []) { const p = cast[who], k = strength([a, b], u); if (p && k > 0) p.nose = V.add(p.nose, [0, 0.022 * k * Math.sin(u * 8.5), 0]); } // gật gù theo lời
+}
+/** Cầm cầu ở tay trái: shot.hold = [[từ, đến, ai]]. */
+const holding = (shot, u, cast) => { const q = (shot.hold || []).find(([a, b]) => u >= a && u < b), p = q && cast[q[2]]; return p && V.add(p.lw, V.add(V.mul(V.norm(V.sub(p.lw, p.le)), 0.1), [0, 0.03, 0])); };
+/** Sọc màu mất sóng phủ kín hình: cảnh có bars: true. */
+function testCard(u) {
+  const W = st.W, H = st.H, cols = ["#F2C500", "#19D8CF", "#12CC12", "#BE00BE", "#B00000"], low = ["#14213D", "#BE00BE", "#14213D", "#19D8CF", "#14213D"];
+  cols.forEach((col, i) => { c.fillStyle = col; c.fillRect(i * W / 5, 0, W / 5 + 1, H * 0.74); c.fillStyle = low[i]; c.fillRect(i * W / 5, H * 0.74, W / 5 + 1, H * 0.09); });
+  [["#FFFFFF", 0.3], ["#4B0082", 0.3], ["#14213D", 0.4]].reduce((x, [col, w]) => { c.fillStyle = col; c.fillRect(x, H * 0.83, w * W + 1, H * 0.17); return x + w * W; }, 0);
+  c.save(); for (let i = 0; i < 9; i++) { const y = ((i * 0.137 + u * (0.5 + (i % 3) * 0.35)) % 1) * H, h = 10 + (i * 37) % 46, dx = 60 * Math.sin(u * 31 + i * 2.1); c.drawImage(c.canvas, 0, y, W, h, dx, y, W, h); c.fillStyle = i % 2 ? "#FFFFFF38" : "#14213D38"; c.fillRect(0, y, W, h); } c.restore(); // nhiễu sóng trôi dọc
+}
 /** Chỗ trống của người không tới: shot.ghost = [[từ, đến, [x, z], chữ]]: vòng đứt nét trên sân và nhãn. */
 const vacant = film.cuts.some((q) => q.ghost) ? Array.from({ length: 16 }, (_, i) => flatMesh(new THREE.RingGeometry(i % 2 ? 0.44 : 0.4, i % 2 ? 0.54 : 0.58, 10, 1, Math.floor(i / 2) * TAU / 8, TAU / 13), i % 2 ? "#FFC21A" : C.ink, i % 2 ? 0.0145 : 0.0135, 3 + i % 2)) : [];
 const absent = (shot, u) => (shot.ghost || []).find(([a, b]) => u >= a && u < b);
@@ -164,6 +193,14 @@ function roles(shot, team, u) {
   if (L?.[2]) { const [a, b] = [spotOf(team.near), spotOf(team.near2)], q = px([(a[0] + b[0]) / 2, 0, (a[1] + b[1]) / 2]), [dx, dy] = L[4] || [0, 58]; pill(L[2], q[0] + dx * m, q[1] + dy * m, 40 * m, L[3] === "bad" ? C.hot : C.accent, L[3] === "bad" ? C.line : INK, (u - L[0] - 0.15) / 0.22); }
 }
 
+/** Dấu đau ở vai phải: shot.pain = [[từ, đến, ai]], giây theo cảnh. */
+function pains(shot, team, u) {
+  for (const [a, b, who] of shot.pain || []) if (u >= a && u < b && team[who]) {
+    const p = team[who], [x, y] = px(p.rs), m = Math.hypot(...px(p.head).map((v, i) => v - px(V.add(p.head, [0, 0.3, 0]))[i])), k = popIn((u - a) / 0.2);
+    for (let i = 0; i < 2; i++) { const q = ((u - a) * 1.3 + i / 2) % 1; c.save(); c.globalAlpha = (1 - q) * 0.9; c.beginPath(); c.arc(x, y, m * (0.3 + 0.75 * q) * k, 0, TAU); c.strokeStyle = "#E0311F"; c.lineWidth = Math.max(4, m * 0.1); c.stroke(); c.restore(); }
+    c.beginPath(); c.arc(x, y, m * (0.27 + 0.04 * Math.sin((u - a) * 12)) * k, 0, TAU); c.fillStyle = "#E0311F"; c.strokeStyle = INK; c.lineWidth = Math.max(3, m * 0.07); c.stroke(); c.fill();
+  }
+}
 /** Dấu tức giận kiểu truyện tranh cạnh đầu: shot.fume = [[từ, đến, ai, cỡ]]. */
 function fumes(shot, team, u) {
   for (const [a, b, who, big = 1] of shot.fume || []) if (u >= a && u < b && team[who]) {
@@ -172,6 +209,57 @@ function fumes(shot, team, u) {
     for (const [col, w] of [[INK, 0.52], ["#E0311F", 0.27]]) for (let i = 0; i < 4; i++) { c.save(); c.rotate(i * Math.PI / 2); c.beginPath(); c.moveTo(s * 0.22, -s); c.quadraticCurveTo(s * 0.22, -s * 0.22, s, -s * 0.22); c.strokeStyle = col; c.lineWidth = s * w; c.stroke(); c.restore(); }
     c.restore();
   }
+}
+
+/** Vạch va chạm toé ra ở mép lưới lúc vợt quẹt trúng (netShake của pha cầu), theo giờ pha cầu nên quay chậm thì thấy lâu hơn. */
+function clash(list, t) {
+  for (const [at, x] of list || []) { const q = (t - at) / 0.2; if (q <= 0 || q >= 1) continue;
+    burst([x, 1.52, 0], q); }
+}
+function burst(p, q) {
+    const a = px(p), b = px(V.add(p, [0, 1, 0])), m = Math.hypot(a[0] - b[0], a[1] - b[1]), go = Easing.easeOutCubic(q);
+    c.save(); c.translate(...a); c.globalAlpha = Math.min(1, (1 - q) / 0.3); c.lineCap = "round";
+    for (const [col, w] of [[INK, 0.065], [C.accent, 0.035]]) for (let i = 0; i < 9; i++) { const g = i * TAU / 9 + 0.2, r0 = m * (0.17 + 0.1 * go), r1 = r0 + m * (i % 2 ? 0.1 : 0.15) * (1 - 0.6 * q); c.beginPath(); c.moveTo(Math.cos(g) * r0, Math.sin(g) * r0); c.lineTo(Math.cos(g) * r1, Math.sin(g) * r1); c.strokeStyle = col; c.lineWidth = m * w; c.stroke(); }
+    c.restore();
+}
+
+/**
+ * Tiếng động lớn: shot.bang = [[giây cảnh, chỗ phát ra [x, y, z] trong sân, chữ, dx, dy]]. Bong bóng nổ kiểu truyện tranh, kèm tiếng và máy quay giật nhẹ.
+ * jolt = độ lệch máy (mét), tắt dần trong 0,35 giây.
+ */
+const jolt = (shot, u) => (shot.bang || []).reduce((s, [t]) => (u > t && u < t + 0.35 ? s + 0.09 * (1 - (u - t) / 0.35) ** 2 * Math.cos((u - t) * 75) : s), 0);
+function bangs(shot, u) {
+  for (const [at, p, text, dx = 0, dy = 0] of shot.bang || []) { const v = u - at, m = st.isPortrait ? 1 : 0.8, size = 150 * m; if (v < 0 || v > 1.1) continue;
+    const k = popIn((v + 0.05) / 0.14) * (1 + 0.03 * Math.sin(v * 45) * Math.max(0, 1 - v / 0.4)) * (1 - smoothstep(0.95, 1.1, v)), q = px(p); c.font = `${size}px Anton`;
+    const w = c.measureText(text).width / 2 + 34 * m, h = size * 0.72, X = w * 1.36, Y = h * 1.42, cx = clamp(q[0] + dx * m, (st.isPortrait ? 0 : 830) + X, (st.isPortrait ? SAFE.right : st.W) - X), cy = q[1] + dy * m;
+    marks.push([cx - w, cy - h, cx + w, cy + h]);
+    c.save(); c.translate(cx, cy); c.rotate(-0.07); c.scale(k, k); c.beginPath();
+    for (let i = 0; i < 28; i++) { const g = i * TAU / 28, far = i % 2 ? 1 : 1.3 + 0.07 * Math.sin(i * 2.4); c.lineTo(Math.cos(g) * w * 1.04 * far, Math.sin(g) * h * 1.08 * far); } c.closePath();
+    c.fillStyle = C.accent; c.strokeStyle = INK; c.lineWidth = 12 * m; c.lineJoin = "round"; c.stroke(); c.fill();
+    c.font = `${size}px Anton`; c.textAlign = "center"; c.textBaseline = "middle"; c.strokeStyle = INK; c.lineWidth = 20 * m; c.strokeText(text, 0, 0); display(text, 0, 0, size, { color: "#FFFFFF", align: "center", baseline: "middle", role: "label" }); c.restore(); }
+}
+/** Toé sáng ở vợt đối thủ đúng lúc chạm cầu: shot.spark = true. Theo giờ pha cầu. */
+function spark(r, t) { for (const f of r.flights) if (f.shot.who.startsWith("far")) { const q = (t - f.t0) / 0.2; if (q > 0 && q < 1) burst(f.a, q); } }
+/** Thanh nhịp dưới tiêu đề: shot.beat = { hit: giây xanh chạm cầu, span: giây mỗi bên, text, good }; good = nhún đúng nhịp, tô xanh lá. Vạch xanh = họ chạm cầu, khối màu = lúc hai chân nhún (từ chùng gối tới đáp), mũi tên = lúc này. */
+function beatBar(shot, r, t, x, y) {
+  const { hit, span = 0.8, good, text = "NHÚN" } = shot.beat, m = st.isPortrait ? 1 : 0.72, w = 780 * m, h = 44 * m, at = (q) => x + w * clamp((q - hit + span) / (2 * span)), hop = (r.spec.hop?.near || []).find(([q]) => Math.abs(q - hit) < span), top = y + 58 * m, size = 35 * m;
+  const word = (s, cx, fill) => { c.font = `700 ${size}px "Be Vietnam Pro"`; const half = c.measureText(s).width / 2 + 16 * m; cx = clamp(cx, x + half, x + w - half); c.beginPath(); c.roundRect(cx - half, y, half * 2, 48 * m, 14 * m); c.fillStyle = fill; c.fill(); st.drawText(s, cx, y + 25 * m, { size, weight: 700, family: '"Be Vietnam Pro"', color: C.line, align: "center", baseline: "middle", role: "chip" }); };
+  c.save(); c.strokeStyle = INK; c.lineWidth = 8 * m; c.fillStyle = C.line; c.beginPath(); c.roundRect(x, top, w, h, h / 2); c.stroke(); c.fill();
+  if (hop) { const a = at(hop[0] - 0.22), b = at(hop[0] + (hop[1]?.air ?? 0.13) + 0.03), now = at(t), col = good ? "#1E8E4E" : "#E0311F";
+    if (now > a) { c.save(); c.beginPath(); c.rect(a, top - 9, Math.min(now, b) - a, h + 18); c.clip(); c.beginPath(); c.roundRect(a, top, b - a, h, 10); c.fillStyle = col; c.fill(); c.restore(); }
+    if (t > hop[0]) word(good ? "NHÚN ĐÚNG LÚC" : text, at(good ? hit : hop[0]) + (shot.beat.dx || 0) * m, col); }
+  if (t >= hit && !good) word("HỌ ĐÁNH", at(hit) + (shot.beat.hx || 0) * m, ROLES.rival);
+  const p = at(hit); c.fillStyle = ROLES.rival; c.fillRect(p - 7 * m, top - 6 * m, 14 * m, h + 12 * m);
+  const n = at(t); c.beginPath(); c.moveTo(n, top + h - 8 * m); c.lineTo(n - 22 * m, top + h + 30 * m); c.lineTo(n + 22 * m, top + h + 30 * m); c.closePath(); c.fillStyle = C.accent; c.lineJoin = "round"; c.stroke(); c.fill();
+  c.restore(); marks.push([x, y, x + w, top + h + 30 * m]);
+}
+/** Khung máy quay điện thoại: shot.rec = chữ cạnh chấm đỏ, ví dụ "Quay chậm". */
+function recorder(shot, u) {
+  const P = st.isPortrait, [x0, y0, x1, y1] = P ? [44, 720, 930, 1490] : [900, 60, 1860, 1020], d = 74;
+  c.save(); c.lineCap = "round"; c.lineJoin = "round";
+  for (const [col, w] of [[INK, 17], [C.line, 9]]) for (const [x, y, i, j] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]]) { c.beginPath(); c.moveTo(x + i * d, y); c.lineTo(x, y); c.lineTo(x, y + j * d); c.strokeStyle = col; c.lineWidth = w; c.stroke(); }
+  c.font = '700 36px "Be Vietnam Pro"'; const w = c.measureText(shot.rec).width + 92; c.beginPath(); c.roundRect(x0 + 24, y0 + 24, w, 62, 16); c.fillStyle = INK; c.fill(); c.beginPath(); c.arc(x0 + 58, y0 + 55, 13, 0, TAU); c.fillStyle = Math.sin(u * 6) > -0.4 ? "#FF3B2F" : "#7A2620"; c.fill();
+  st.drawText(shot.rec, x0 + 84, y0 + 57, { size: 36, weight: 700, family: '"Be Vietnam Pro"', color: C.line, baseline: "middle", role: "chip" }); c.restore(); marks.push([x0 + 24, y0 + 24, x0 + 24 + w, y0 + 86]);
 }
 
 let trailLength = 0.6;
@@ -194,6 +282,25 @@ function drawPaths(r, t, on, area) {
 }
 
 const c = st.ctx, INK = C.ink;
+/**
+ * Cầu qua lưới cao bao nhiêu: shot.over = [{ shot, text, good, until, dx, dy }]; shot = số thứ tự cú trong pha cầu, until = giờ pha cầu.
+ * Vẽ đường cầu của cú đó (đỏ, good = xanh lá), cột đo từ mép lưới tới cầu lúc qua lưới, và nhãn.
+ */
+const TAPE = 1.548, OVER = film.cuts.some((q) => q.over) ? [0, 1].map((i) => { const m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: C.ink, side: i ? THREE.FrontSide : THREE.BackSide, transparent: true })); m.frustumCulled = false; m.visible = false; scene.add(m); return m; }) : [];
+const overNow = (shot, r, t) => (shot.over || []).map((q) => ({ ...q, f: r.flights[q.shot] })).findLast((q) => t > q.f.t0 && t < (q.until ?? 1e9));
+function overPath(shot, r, t) {
+  const q = overNow(shot, r, t), k = q ? r.progress(q.f, t) : 0;
+  OVER.forEach((m, i) => { m.visible = k > 0.03; if (!m.visible) return; m.geometry.dispose(); m.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 30 }, (_, j) => new THREE.Vector3(...r.along(q.f, k * j / 29)))), 58, i ? 0.026 : 0.042, 10); if (i) m.material.color.set(q.good ? "#1E8E4E" : "#E0311F"); });
+}
+function overBar(shot, r, t) {
+  const q = overNow(shot, r, t), x = q && r.crossing(q.f); if (!x || t < x.t) return;
+  const P = st.isPortrait, m = P ? 1 : 0.8, k = clamp((t - x.t) / 0.1), a = px([x.p[0], TAPE, 0]), b = px([x.p[0], lerp(TAPE, x.p[1], Easing.easeOutCubic(k)), 0]), col = q.good ? "#1E8E4E" : "#E0311F", cap = 24 * m;
+  c.save(); c.lineCap = "round"; for (const [s, w] of [[INK, 21], [col, 11]]) { c.strokeStyle = s; c.lineWidth = w * m; c.beginPath(); c.moveTo(...a); c.lineTo(...b); for (const e of [a, b]) { c.moveTo(e[0] - cap, e[1]); c.lineTo(e[0] + cap, e[1]); } c.stroke(); } c.restore();
+  const e = popIn((t - x.t) / 0.08); if (!q.text || e <= 0) return;
+  const size = 46 * m; c.save(); c.font = `700 ${size}px "Be Vietnam Pro"`; const w = c.measureText(q.text).width + size * 1.1, h = size * 1.65, cx = clamp(a[0] + (q.dx ?? 0) * m, (P ? 30 : 860) + w / 2, (P ? SAFE.right : st.W) - 20 - w / 2), cy = (a[1] + b[1]) / 2 + (q.dy ?? 0) * m;
+  marks.push([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2]); c.translate(cx, cy); c.scale(e, e); c.beginPath(); c.roundRect(-w / 2, -h / 2, w, h, h * 0.3); c.fillStyle = col; c.strokeStyle = INK; c.lineWidth = 6; c.stroke(); c.fill();
+  st.drawText(q.text, 0, 2, { size, weight: 700, family: '"Be Vietnam Pro"', color: C.line, align: "center", baseline: "middle", role: "label" }); c.restore();
+}
 const px = (p) => { const v = new THREE.Vector3(...p).project(camera); return [(v.x + 1) * st.W / 2, (1 - v.y) * st.H / 2]; };
 const popIn = (k) => Math.max(0, Easing.easeOutBack(clamp(k)));
 let team = {}, marks = [], boxes = [], people = [], heads = [];
@@ -231,7 +338,7 @@ function point(r, t, since, side = 1, text = "+1", [ox, oy] = [0, 0]) {
 const labelsOf = (shot) => ({ side: 1, first: [240, 60, 0.2], gap: [40, 190], last: [40, 190], ...shot.labels });
 
 const display = (text, x, y, size, opts = {}) => st.drawText(text, x, y, { size, weight: 400, family: "Anton", color: INK, role: "headline", ...opts });
-function copy(shot, u) {
+function copy(shot, u, r, t) {
   const P = st.isPortrait, x = P ? 64 : 96, width = P ? 940 : 640, still = shot.start === 0 || shot.join;
   if (!P) {
     c.beginPath(); c.moveTo(0, 0); c.lineTo(860, 0); c.lineTo(760, st.H); c.lineTo(0, st.H); c.closePath(); c.fillStyle = C.wall; c.fill();
@@ -244,13 +351,13 @@ function copy(shot, u) {
   if (shot.step) {
     c.save(); c.globalAlpha = enter(0);
     if (shot.rage) { // thanh "độ bực" tăng dần thay cho thanh tiến độ: rage = [từ %, đến %, giây bắt đầu tăng]
-      const [from, to, at] = shot.rage, v = lerp(from, to, Easing.easeOutCubic(clamp((u - at) / 0.6))), w = P ? 400 : 250, bx = x + 170, shake = to >= 100 && u > at ? 5 * Math.sin(u * 40) : 0;
-      st.drawText(`${film.stepWord} ${shot.step}`, x, y + 9, { size: 38, weight: 700, family: '"Be Vietnam Pro"', color: C.hot, baseline: "middle", role: "chip" });
+      const [from, to, at] = shot.rage, v = lerp(from, to, Easing.easeOutCubic(clamp((u - at) / 0.6))), w = P ? 400 : 250, bx = x + Math.max(170, (c.font = '700 38px "Be Vietnam Pro"', c.measureText(stepName(shot)).width + 22)), shake = to >= 100 && u > at ? 5 * Math.sin(u * 40) : 0;
+      st.drawText(stepName(shot), x, y + 9, { size: 38, weight: 700, family: '"Be Vietnam Pro"', color: C.hot, baseline: "middle", role: "chip" });
       c.beginPath(); c.roundRect(bx + shake, y - 8, w, 36, 18); c.fillStyle = C.line; c.strokeStyle = INK; c.lineWidth = 6; c.stroke(); c.fill();
       c.beginPath(); c.roundRect(bx + shake, y - 8, Math.max(36, w * v / 100), 36, 18); c.fillStyle = v > 75 ? "#E0311F" : v > 45 ? C.hot : C.accent; c.fill();
-      st.drawText(`BỰC ${Math.round(v)}%`, bx + w + 20 + shake, y + 9, { size: 38, weight: 700, family: '"Be Vietnam Pro"', color: INK, baseline: "middle", role: "chip" });
+      st.drawText(`${film.meterWord || "BỰC"} ${Math.round(v)}%`, bx + w + 20 + shake, y + 9, { size: 38, weight: 700, family: '"Be Vietnam Pro"', color: INK, baseline: "middle", role: "chip" });
     } else for (let i = 1; i <= STEPS; i++) { c.beginPath(); c.roundRect(x + (i - 1) * 92, y, 80, 16, 8); c.fillStyle = i <= shot.step ? C.hot : "#14213D2B"; c.fill(); }
-    if (!shot.rage) st.drawText(`${film.stepWord || "CHIẾN THUẬT"} ${shot.step}`, x + STEPS * 92 + 14, y + 9, { size: 38, weight: 700, family: '"Be Vietnam Pro"', color: C.hot, baseline: "middle", role: "chip" });
+    if (!shot.rage) st.drawText(shot.stepText || `${film.stepWord || "CHIẾN THUẬT"} ${shot.step}`, x + STEPS * 92 + 14, y + 9, { size: 38, weight: 700, family: '"Be Vietnam Pro"', color: C.hot, baseline: "middle", role: "chip" });
     c.restore(); y += 42;
   }
   c.font = `${size}px Anton`; heads = lines.map((text, i) => { const base = y + size * 1.12 + i * lead; return [x, base - size, x + c.measureText(text).width, base]; });
@@ -258,17 +365,95 @@ function copy(shot, u) {
     if (shot.match) { c.save(); c.globalAlpha = k; c.font = `${size}px Anton`; c.textAlign = "left"; c.textBaseline = "alphabetic"; c.lineJoin = "round"; c.strokeStyle = C.line; c.lineWidth = 26; c.strokeText(text, left - 60 * (1 - k), y + size * 1.12 + i * lead); c.restore(); } // viền sáng: chữ đọc được trên nền sân
     display(text, left - 60 * (1 - k), y + size * 1.12 + i * lead, size, { alpha: k, maxWidth: width, color: (shot.step || shot.tint) && i ? C.hot : INK }); });
   y += size * 1.12 + (lines.length - 1) * lead + (P ? 80 : 74);
+  if (shot.score) scoreboard(shot, u, x, y - (P ? 28 : 26));
+  if (shot.beat) beatBar(shot, r, t, x, y - (P ? 34 : 26));
   if (shot.line) st.drawParagraph(shot.line, x, y, P ? 940 : 620, 58, { size: P ? 46 : 42, weight: 700, family: '"Be Vietnam Pro"', color: INK, alpha: enter(0.2) });
   (shot.list || []).forEach((text, i) => {
     const k = popIn((u - 0.2 - i * 0.2) / 0.25), yy = y + 10 + i * 88; if (k <= 0) return;
     c.save(); c.translate(x + 32, yy); c.scale(k, k); c.beginPath(); c.arc(0, 0, 32, 0, TAU); c.fillStyle = C.hot; c.fill();
-    display(String(i + 1), 0, 2, 38, { color: C.line, align: "center", baseline: "middle", role: "chip" }); c.restore();
+    display(shot.mark || String(i + 1), 0, 2, 38, { color: C.line, align: "center", baseline: "middle", role: "chip" }); c.restore();
     st.drawText(text, x + 88, yy + 2, { size: 48, weight: 700, family: '"Be Vietnam Pro"', color: INK, baseline: "middle", alpha: clamp(k) });
   });
   if (shot.ask) { const k = popIn((u - 1.5) / 0.3), size = P ? 54 : 46; if (k > 0) {
-    c.save(); c.font = `700 ${size}px "Be Vietnam Pro"`; const w = c.measureText(shot.ask).width + 70, yy = y + 10 + shot.list.length * 88 + 26; c.translate(x + w / 2, yy); c.scale(k, k);
+    c.save(); c.font = `700 ${size}px "Be Vietnam Pro"`; const w = c.measureText(shot.ask).width + 70, yy = y + 10 + (shot.list || []).length * 88 + 26; c.translate(x + w / 2, yy); c.scale(k, k);
     c.beginPath(); c.roundRect(-w / 2, -52, w, 104, 28); c.fillStyle = C.accent; c.strokeStyle = INK; c.lineWidth = 8; c.stroke(); c.fill();
     st.drawText(shot.ask, 0, 2, { size, weight: 700, family: '"Be Vietnam Pro"', color: INK, align: "center", baseline: "middle", role: "body" }); c.restore(); } }
+}
+
+/** Chữ cạnh thanh đo: "KIỂU 2", hoặc shot.stepText nếu cảnh đó không phải một kiểu. */
+const stepName = (shot) => shot.stepText || `${film.stepWord} ${shot.step}`;
+/** Bảng điểm dưới tiêu đề: shot.score = [[từ giây, điểm mình, điểm họ], ...]; ô vừa đổi nảy lên. film.scoreNames đổi tên hai bên. */
+function scoreboard(shot, u, x, y) {
+  const i = shot.score.findLastIndex(([a]) => u >= a); if (i < 0) return;
+  const m = st.isPortrait ? 1 : 0.85, now = shot.score[i], old = shot.score[i - 1] || now, names = film.scoreNames || ["MÌNH", "HỌ"], h = 96 * m, box = 112 * m;
+  let cx = x; c.save(); c.textBaseline = "middle";
+  names.forEach((name, k) => {
+    c.font = `700 ${38 * m}px "Be Vietnam Pro"`; const w = c.measureText(name).width + 44 * m, fresh = now[k + 1] !== old[k + 1], pop = fresh ? 1 + 0.35 * Math.max(0, 1 - (u - now[0]) / 0.3) : 1, fill = k ? ROLES.rival : C.hot, nameX = k ? cx + box : cx, boxX = k ? cx : cx + w;
+    c.beginPath(); c.roundRect(cx, y, w + box, h, 20 * m); c.fillStyle = fill; c.strokeStyle = INK; c.lineWidth = 9 * m; c.stroke(); c.fill();
+    c.beginPath(); c.roundRect(boxX + 8 * m, y + 8 * m, box - 16 * m, h - 16 * m, 14 * m); c.fillStyle = fresh && u - now[0] < 0.5 ? C.accent : C.line; c.fill();
+    st.drawText(name, nameX + w / 2, y + h / 2 + 2, { size: 38 * m, weight: 700, family: '"Be Vietnam Pro"', color: C.line, align: "center", baseline: "middle", role: "chip" });
+    c.save(); c.translate(boxX + box / 2, y + h / 2 + 2); c.scale(pop, pop); display(String(now[k + 1]), 0, 0, 68 * m, { align: "center", baseline: "middle", role: "chip" }); c.restore();
+    cx += w + box + 18 * m;
+  });
+  marks.push([x, y, cx - 18 * m, y + h]); c.restore();
+}
+
+/**
+ * Thẻ minh hoạ cho người mới: shot.card = [[từ, đến, "bua" | "can", x, y]], giây theo cảnh, x y = tâm thẻ (pixel khổ dọc).
+ * "bua" = vợt nặng đầu bên cạnh cây búa; "can" = vợt nằm ngang trên ngón tay.
+ */
+function card([from, to, kind, x, y], u) {
+  const k = popIn((u - from) / 0.25), v = u - from; if (k <= 0 || u > to) return;
+  const P = st.isPortrait, m = P ? 1 : 0.8, w = 620, h = 240, [cx, cy] = P ? [x, y] : [96 + w * m / 2, 800];
+  marks.push([cx - w * m / 2, cy - h * m / 2, cx + w * m / 2, cy + h * m / 2]);
+  const stroke = (col, lw, path) => { c.beginPath(); path(); c.strokeStyle = col; c.lineWidth = lw; c.stroke(); };
+  const racket = (weight) => { // nằm ngang, tâm (0,0) = giữa cây, đầu vợt bên phải
+    stroke(INK, 22, () => { c.moveTo(-115, 0); c.lineTo(-62, 0); }); stroke(INK, 8, () => { c.moveTo(-62, 0); c.lineTo(38, 0); });
+    c.beginPath(); c.ellipse(82, 0, 46, 35, 0, 0, TAU); c.fillStyle = weight ? "#F9B9A4" : C.line; c.fill();
+    c.save(); c.clip(); for (let i = -3; i <= 3; i++) { stroke(INK, 1.8, () => { c.moveTo(82 + i * 13, -40); c.lineTo(82 + i * 13, 40); c.moveTo(30, i * 11); c.lineTo(134, i * 11); }); } c.restore();
+    c.beginPath(); c.ellipse(82, 0, 46, 35, 0, 0, TAU); c.strokeStyle = INK; c.lineWidth = 15; c.stroke(); c.strokeStyle = weight ? C.hot : C.accent; c.lineWidth = 7; c.stroke();
+  };
+  c.save(); c.translate(cx, cy); c.scale(k * m, k * m); c.lineCap = "round"; c.lineJoin = "round";
+  c.beginPath(); c.roundRect(-w / 2, -h / 2, w, h, 30); c.fillStyle = C.line; c.strokeStyle = INK; c.lineWidth = 8; c.stroke(); c.fill();
+  if (kind === "bua") {
+    const dip = 0.3 + 0.12 * Math.sin(v * 5);
+    c.save(); c.translate(-168, -6); c.rotate(dip); c.scale(0.98, 0.98); racket(true); c.restore();
+    display("=", 8, 4, 84, { color: C.hot, align: "center", baseline: "middle", role: "chip" });
+    c.save(); c.translate(158, -6); c.rotate(dip); c.scale(1.05, 1.05);
+    stroke(INK, 26, () => { c.moveTo(-110, 0); c.lineTo(80, 0); }); stroke("#C98B4A", 13, () => { c.moveTo(-110, 0); c.lineTo(80, 0); });
+    c.beginPath(); c.roundRect(54, -58, 50, 116, 10); c.fillStyle = "#8E98A8"; c.strokeStyle = INK; c.lineWidth = 9; c.stroke(); c.fill(); c.restore();
+  } else {
+    c.save(); c.translate(0, -28); c.rotate(0.12 * Math.exp(-v * 1.6) * Math.cos(v * 9)); c.scale(1.7, 1.7); c.translate(-14, 0); racket(false); c.restore();
+    for (const [col, lw] of [[INK, 46], ["#FFE3CC", 32]]) stroke(col, lw, () => { c.moveTo(0, 6); c.lineTo(0, 64); });
+    c.beginPath(); c.roundRect(-34, 58, 118, 52, 22); c.fillStyle = "#FFE3CC"; c.strokeStyle = INK; c.lineWidth = 7; c.stroke(); c.fill(); c.fillRect(-13, 50, 26, 20); // nắm tay
+  }
+  c.restore();
+}
+
+/**
+ * Lịch một tuần dưới tiêu đề: shot.week = { text, y, days: [[giây hiện, "danh" | "nghi"], ... bảy ngày] }. "danh" = quả cầu, "nghi" = ngày nghỉ.
+ */
+function week({ text, y = 600, days }, u) {
+  const P = st.isPortrait, m = P ? 1 : 0.7, w = 112, gap = 13, all = 7 * w + 6 * gap, BE = '"Be Vietnam Pro"';
+  c.save(); c.translate(P ? 64 : 96, P ? y : 700); c.scale(m, m); marks.push(P ? [64, y - 30, 64 + all, y + 190] : [96, 680, 96 + all * m, 833]);
+  st.drawText(text, 0, 0, { size: 44, weight: 700, family: BE, color: INK, baseline: "middle", role: "label" });
+  days.forEach(([at, kind], i) => {
+    const x = i * (w + gap), k = popIn((u - at) / 0.22), on = kind === "danh";
+    c.beginPath(); c.roundRect(x, 40, w, 148, 20); c.fillStyle = C.line; c.fill(); c.strokeStyle = INK; c.lineWidth = 6; c.stroke();
+    if (k > 0) {
+      c.save(); c.translate(x + w / 2, 134); c.scale(k, k);
+      c.beginPath(); c.roundRect(-w / 2 + 6, -46, w - 12, 94, 14); c.fillStyle = on ? C.accent : "#CFE8D5"; c.fill();
+      if (on) { // quả cầu: chụp lông và đế
+        c.rotate(0.5); c.lineJoin = "round"; c.strokeStyle = INK; c.lineWidth = 5; c.fillStyle = "#FFFFFF";
+        c.beginPath(); c.moveTo(-11, 10); c.lineTo(-27, -34); c.lineTo(27, -34); c.lineTo(11, 10); c.closePath(); c.fill(); c.stroke();
+        c.lineWidth = 3; c.beginPath(); c.moveTo(-4, 8); c.lineTo(-9, -32); c.moveTo(4, 8); c.lineTo(9, -32); c.stroke();
+        c.lineWidth = 5; c.fillStyle = C.hot; c.beginPath(); c.arc(0, 19, 14, 0, TAU); c.fill(); c.stroke();
+      } else st.drawText("NGHỈ", 0, 2, { size: 34, weight: 700, family: BE, color: "#1E6B3C", align: "center", baseline: "middle", role: "label" });
+      c.restore();
+    }
+    st.drawText(i < 6 ? `T${i + 2}` : "CN", x + w / 2, 64, { size: 32, weight: 700, family: BE, color: INK, align: "center", baseline: "middle", role: "label" });
+  });
+  c.restore();
 }
 
 /** Ảnh bìa: mọi thứ nằm trong vùng 3:4 (y 240-1680), chữ tự co theo bề ngang. */
@@ -293,6 +478,7 @@ window.AUDIT = () => {
   const ppm = (q) => { const a = px(q), b = px(V.add(q, [0, 1, 0])); return Math.hypot(a[0] - b[0], a[1] - b[1]); };
   let cover = 0, out = 0, covered = ""; const edge = st.isPortrait ? 0 : 800;
   for (const p of people) {
+    const seen = new THREE.Vector3(...p.head).project(camera); if (seen.z > 1 || (now.closeup && Math.abs(seen.x) > 2.5)) continue; // người ở sau ống kính, hoặc đứng ngang ống kính, xa ngoài khung
     const zoomed = now.closeup || (p === people[0] && now.clock > now.key + 0.1); // cận cảnh hoặc đang zoom vào điểm rơi
     const m = ppm(p.head), caps = [...segments(p).map(([, a, b]) => [px(a), px(b), STICKMAN.limb * m]), [px(p.head), px(p.head), STICKMAN.head * m], [px(p.rw), px(sweetSpot(p)), 0.03 * m]];
     const legs = new Set(caps.filter((_, i) => [5, 6, 7, 12, 13, 14].includes(i)).map(([a]) => a)); // nhãn vai trò được chạm chân đối thủ sau lưới, không được che đầu, thân, vợt
@@ -312,16 +498,21 @@ st.start((t) => {
   if (sized !== st.aspect) { sized = st.aspect; renderer.setSize(st.W, st.H, false); look.setHeight(st.H); }
   const a = r.near(clock), b = r.far(clock); team = { near: a, far: b, ...(r.near2 && { near2: r.near2(clock) }), ...(r.far2 && { far2: r.far2(clock) }) }; if (shot.bench) SEATS.forEach((q, i) => { team[q.id] = seated(q, i, t); });
   if (shot.look || shot.aim) act(shot, u, team, shot.cam.findLast((q) => q[0] <= u)[1]);
+  if (shot.pose || shot.talk) gesture(shot, u, team);
+  if (FACED) for (const [who, body] of [["near", player], ["far", rival], ...(doubles ? Object.entries(doubles) : [])]) body.setFace(faceAt(shot, who, u));
   people = Object.values(team); boxes = []; marks = [];
   player.update(a); rival.update(b);
   if (doubles) for (const who of ["near2", "far2"]) { doubles[who].root.visible = Boolean(team[who]); if (team[who]) doubles[who].update(team[who]); }
   SEATS.forEach((q) => { q.body.root.visible = Boolean(shot.bench); if (shot.bench) q.body.update(team[q.id]); }); planks.forEach((m) => { m.visible = Boolean(shot.bench); });
-  shuttle.set(r.shuttle(clock), r.cork(clock));
+  const held = holding(shot, u, team); shuttle.root.scale.setScalar(held ? 1.1 : 1.9);
+  const spun = r.hits.findLast((h) => h.t <= clock)?.spin; // spin: cầu xoáy lộn vòng (cú bỏ nhỏ xoáy)
+  shuttle.set(held || r.shuttle(clock), held ? [0, -1, 0.01] : spun ? V.norm([Math.sin(clock * 26), Math.cos(clock * 26), 0.35]) : r.cork(clock)); if (shaky) court.shakeNet(r.spec.netShake, clock);
   const swung = r.hits.filter((h) => h.who.startsWith("near") && h.kind === "over").map((h) => [window01(clock, h.t - 0.12, h.t + 0.24, 0.08), h.who]).sort((p, q) => q[0] - p[0])[0], [swing, hitter] = swung || [0, "near"];
   trail.update(swing > 0.01 ? Array.from({ length: trail.n }, (_, i) => { const q = r[hitter](clock - 0.16 * (1 - i / (trail.n - 1))), mid = sweetSpot(q), dir = V.norm(q.racket); return [V.add(mid, V.mul(dir, 0.13)), V.add(mid, V.mul(dir, -0.13))]; }) : [], 0.8 * swing);
   trailLength = shot.cover ? 1 : 0.6;
   if (doubles) formation(shot, r, team, u);
   drawPaths(r, clock, !shot.list && !shot.quiet, Boolean(shot.step) && !shot.plain);
+  if (OVER.length) overPath(shot, r, clock);
   if (vacant.length) empty(shot, u);
   if (tails.length) { comet(shot, r, clock); underfoot(shot); }
 
@@ -329,18 +520,24 @@ st.start((t) => {
   const [A, B] = [shot.cam[i], shot.cam[i + 1]], e = smoothstep(A[0], B[0], u), from = V.lerp(A[1], B[1], e), to = V.lerp(A[2], B[2], e);
   if (shot.follow) { let sum = 0; for (let q = -12; q <= 12; q++) sum += r.near(clock + q * 0.05).lh[0]; from[0] += shot.follow * sum / 25; to[0] += shot.follow * sum / 25 * (1 - smoothstep(shot.cam[1][0], shot.cam[2][0], u)); }
   if (shot.track) { let sum = 0, all = 0; for (let q = -14; q <= 14; q++) { const w = Math.exp(-0.5 * (q / 6) ** 2), t1 = clock + q * 0.12; sum += w * (r.near(t1).lh[0] + 0.6 * r.far(t1).lh[0]); all += w; } from[0] += shot.track * sum / all; to[0] += shot.track * sum / all; } // lia ngang theo hai người
+  if (shot.bang) { const j = jolt(shot, u); from[1] += j; to[1] += j; }
   camera.position.set(...from); camera.lookAt(...to); court.faceLogo(shot.cover ? NaN : from[2]);
   camera.fov = lerp(A[3], B[3], e) * (P ? 1 : 0.8); camera.aspect = st.W / st.H; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   if (P) { camera.projectionMatrix.elements[9] = 0.05; camera.projectionMatrix.elements[8] = 0.06; } else camera.projectionMatrix.elements[8] = -0.36;
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
   renderer.render(scene, camera); c.drawImage(renderer.domElement, 0, 0, st.W, st.H);
+  if (shaky) clash(r.spec.netShake, clock);
+  if (shot.spark) spark(r, clock);
+  if (shot.over) overBar(shot, r, clock);
   if (doubles || shot.roles || shot.ghost) roles(shot, team, u);
   if (shot.fume) fumes(shot, team, u);
+  if (shot.bang) bangs(shot, u);
+  if (shot.pain) pains(shot, team, u);
   if (shot.step && !shot.plain) notes(shot, r, clock);
   if (shot.cover) { if (shot.point !== false) point(r, clock, 1, labelsOf(shot).side, shot.pointText, labelsOf(shot).point); }
   else if (shot.step || shot.point) { const land = r.spec.shots.at(-1).t; let hit = 0; while (hit < shot.length && mapClock(shot.clock, hit) < land) hit += 1 / 60; point(r, clock, u - hit, labelsOf(shot).side, shot.pointText, labelsOf(shot).point); }
-  now = { shot: shot.id, closeup: Boolean(shot.quiet), opening: Boolean((shot.quiet && !shot.match) || shot.point), list: Boolean(shot.list), clock, key: (r.hits.find((h) => h.key) || r.hits.at(-1)).t, land: px([r.spec.shots.at(-1).land[0], 0, r.spec.shots.at(-1).land[1]]), landed: clock >= r.spec.shots.at(-1).t };
-  if (shot.cover) cover(shot); else { copy(shot, u); counter(shot, r, clock); }
+  now = { shot: shot.id, closeup: Boolean(shot.quiet), opening: Boolean((shot.quiet && !shot.match) || shot.point), list: Boolean(shot.list), clock, key: (r.hits.find((h) => h.key) || r.hits.at(-1)).t, land: px([r.spec.shots.at(-1).land[0], 0, r.spec.shots.at(-1).land[1]]), landed: clock >= r.spec.shots.at(-1).t && !(shot.quiet && shot.pointText === "") };
+  if (shot.bars) { boxes = []; marks = []; testCard(u); } else if (shot.cover) cover(shot); else { if (shot.rec) recorder(shot, u); copy(shot, u, r, clock); (shot.card || []).forEach((q) => card(q, u)); if (shot.week) week(shot.week, u); counter(shot, r, clock); }
 
   const cut = SHOTS.slice(1).filter((q) => !q.join).map((q) => t - q.start).find((d) => Math.abs(d) < 0.16);
   if (cut !== undefined) {
